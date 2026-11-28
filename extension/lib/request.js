@@ -5,14 +5,15 @@
 import { downloadImage } from "./image.js";
 import { checkText, localIsoTime } from "./limits.js";
 import { MESSAGES } from "./messages.js";
+import { cleanPageTitle, cleanPageUrl } from "./page.js";
 
 /**
  * @returns {Promise<{ok: true, body: object} | {ok: false, message: string}>}
  */
 export async function buildCheckRequest(pending, opts = {}) {
   const context = {
-    pageUrl: String(pending.pageUrl ?? ""),
-    pageTitle: String(pending.pageTitle ?? ""),
+    pageUrl: cleanPageUrl(pending.pageUrl),
+    pageTitle: cleanPageTitle(pending.pageTitle),
     checkedAt: localIsoTime(opts.now ?? new Date()),
   };
   if (pending.kind === "text") {
