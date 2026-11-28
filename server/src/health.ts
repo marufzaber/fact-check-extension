@@ -12,11 +12,12 @@ const TIMEOUT_MS = 10_000;
  */
 export async function claudeAuthStatus(
   config: Pick<ServerConfig, "claudePath" | "claudeConfigDir">,
+  extraEnv: Record<string, string> = {},
 ): Promise<ClaudeStatus> {
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn([config.claudePath, "auth", "status", "--json"], {
-      env: claudeEnv(config),
+      env: { ...claudeEnv(config), ...extraEnv },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",

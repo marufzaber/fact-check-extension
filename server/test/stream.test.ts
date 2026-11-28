@@ -78,6 +78,18 @@ describe("synthetic messages", () => {
     expect(s.outcome(1)).toEqual({ kind: "failed", reason: "no result (exit 1)" });
   });
 
+  test("'writing' comes with the final text, also when there were no tool calls (#7)", () => {
+    const text = (t: string, extra: object = {}) => ({ type: "assistant", message: { content: [{ type: "text", text: t }] }, ...extra });
+    let s = new ClaudeStream();
+    expect(s.push(text('{"overall":{}}'))).toEqual([{ step: "writing", detail: "Writing verdict" }]);
+    expect(s.push(text("more"))).toEqual([]); // only once
+    s = new ClaudeStream();
+    const mixed = { type: "assistant", message: { content: [{ type: "text", text: "Let me search." }, { type: "tool_use", id: "a", name: "WebSearch", input: { query: "q" } }] } };
+    expect(s.push(mixed)).toEqual([{ step: "searching", detail: "q" }]);
+    s = new ClaudeStream();
+    expect(s.push(text("You've hit your limit", { error: "rate_limit" }))).toEqual([]);
+  });
+
   test("other tools are logged by name only", () => {
     const s = new ClaudeStream();
     expect(s.push(tu("x", "Grep", { pattern: "secret" }))).toEqual([]);

@@ -8,10 +8,7 @@ const env = () => ({ ...process.env, PORT: "0", FC_ACCESS_KEY: TEST_KEY, CLAUDE_
 const ctx = { pageUrl: "https://example.com/p", pageTitle: "Example", checkedAt: "2026-11-28T14:03:00+06:00" };
 
 test("start() serves the whole flow over HTTP: health, a check with its event stream, the body limit", async () => {
-  const prev = { f: process.env.FAKE_CLAUDE_FIXTURE, s: process.env.FAKE_CLAUDE_STEP_MS };
-  process.env.FAKE_CLAUDE_FIXTURE = "success";
-  process.env.FAKE_CLAUDE_STEP_MS = "0";
-  const app = await start(env());
+  const app = await start(env(), { claudeExtraEnv: { FAKE_CLAUDE_FIXTURE: "success", FAKE_CLAUDE_STEP_MS: "0" } });
   try {
     const base = `http://127.0.0.1:${app.server.port}`;
     expect(app.proxy.port).toBeGreaterThan(0);
@@ -37,10 +34,6 @@ test("start() serves the whole flow over HTTP: health, a check with its event st
     expect(big === null || big.status === 413).toBe(true);
   } finally {
     await app.stop();
-    process.env.FAKE_CLAUDE_FIXTURE = prev.f;
-    process.env.FAKE_CLAUDE_STEP_MS = prev.s;
-    if (prev.f === undefined) delete process.env.FAKE_CLAUDE_FIXTURE;
-    if (prev.s === undefined) delete process.env.FAKE_CLAUDE_STEP_MS;
   }
 });
 
@@ -76,14 +69,12 @@ test("the entry point refuses to start without an access key", async () => {
 });
 
 test("a check that finds Claude Code signed out makes the next /health say so at once (#31)", async () => {
-  const saved = { ...process.env };
-  process.env.FAKE_CLAUDE_STEP_MS = "0";
-  process.env.FAKE_CLAUDE_FIXTURE = "signed-out";
-  const app = await start(env());
+  const extra: Record<string, string> = { FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_FIXTURE: "signed-out" };
+  const app = await start(env(), { claudeExtraEnv: extra });
   try {
     const base = `http://127.0.0.1:${app.server.port}`;
     expect(await (await fetch(`${base}/health`, { headers: auth() })).json()).toEqual({ ok: true, claude: "ready" });
-    process.env.FAKE_CLAUDE_AUTH = "signed_out"; // the sign-in expires
+    extra.FAKE_CLAUDE_AUTH = "signed_out"; // the sign-in expires
     const res = await fetch(`${base}/checks`, {
       method: "POST",
       headers: { ...auth(), "content-type": "application/json" },
@@ -95,9 +86,5 @@ test("a check that finds Claude Code signed out makes the next /health say so at
     expect(await (await fetch(`${base}/health`, { headers: auth() })).json()).toEqual({ ok: true, claude: "signed_out" });
   } finally {
     await app.stop();
-    for (const k of ["FAKE_CLAUDE_STEP_MS", "FAKE_CLAUDE_FIXTURE", "FAKE_CLAUDE_AUTH"]) {
-      if (saved[k] === undefined) delete process.env[k];
-      else process.env[k] = saved[k];
-    }
   }
 });

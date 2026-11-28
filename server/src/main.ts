@@ -1,9 +1,39 @@
 import { lookup } from "node:dns/promises";
+import { networkInterfaces } from "node:os";
 import { createApp, MAX_BODY_BYTES } from "./app.ts";
 import { CheckRunner } from "./checks.ts";
 import { loadConfig } from "./config.ts";
 import { EgressProxy } from "./egress-proxy.ts";
 import { cachedStatus, claudeAuthStatus } from "./health.ts";
+
+/**
+ * Everything that is this box: every interface address, the whole /64 of each
+ * global IPv6 address (the provider routes the full prefix here), and what our
+ * own host names resolve to.
+ */
+export async function selfBlockList(
+  hosts: string[],
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
+): Promise<string[]> {
+  const out = new Set<string>(await addressesOf(hosts));
+  for (const list of Object.values(interfaces)) {
+    for (const a of list ?? []) {
+      out.add(a.address.split("%")[0] as string);
+      if (a.family === "IPv6" && !a.internal && !/^fe80:/i.test(a.address)) out.add(`${prefix64(a.address)}/64`);
+    }
+  }
+  for (const a of [...out]) if (a.includes(":") && !a.includes("/") && !/^fe80:/i.test(a) && a !== "::1") out.add(`${prefix64(a)}/64`);
+  return [...out];
+}
+
+/** The first 64 bits of an IPv6 address, as an address ("2a02:c207:2374:1720::"). */
+export function prefix64(ip: string): string {
+  const [head = "", tail] = ip.split("%")[0]!.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail !== "" ? tail.split(":") : [];
+  const groups = tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill("0"), ...t];
+  return `${groups.slice(0, 4).map((g) => g || "0").join(":")}::`;
+}
 
 async function addressesOf(hosts: string[]): Promise<string[]> {
   const out: string[] = [];
@@ -18,22 +48,28 @@ async function addressesOf(hosts: string[]): Promise<string[]> {
 }
 
 /** Starts the egress proxy and the HTTP server. `PORT=0` picks a free port (tests use this). */
-export async function start(env: Record<string, string | undefined> = process.env) {
+export interface StartOptions {
+  /** Extra environment for Claude Code processes. Tests only (fake-Claude fixtures); never set from env vars. */
+  claudeExtraEnv?: Record<string, string>;
+}
+
+export async function start(env: Record<string, string | undefined> = process.env, opts: StartOptions = {}) {
   const config = loadConfig(env);
   const proxy = new EgressProxy({
-    extraBlocked: await addressesOf(config.selfHosts),
+    extraBlocked: await selfBlockList(config.selfHosts),
     onConnect: (host, allowed, reason) => {
       if (!allowed) console.log(`egress refused host=${host} reason=${JSON.stringify(reason)}`);
     },
   });
   await proxy.listen();
-  const claudeStatus = cachedStatus(() => claudeAuthStatus(config));
+  const claudeStatus = cachedStatus(() => claudeAuthStatus(config, opts.claudeExtraEnv));
   const runner = new CheckRunner({
     onSignedOut: () => claudeStatus.invalidate(),
     claudePath: config.claudePath,
     claudeConfigDir: config.claudeConfigDir,
     proxyUrl: proxy.url,
     timeoutMs: config.checkTimeoutMs,
+    extraEnv: opts.claudeExtraEnv,
   });
   const app = createApp(config, { checks: runner, claudeStatus });
   const server = Bun.serve({

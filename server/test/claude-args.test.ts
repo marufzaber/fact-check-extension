@@ -31,3 +31,11 @@ test("claudeEnv routes everything through the proxy, with no bypass list and no 
     all_proxy: "http://127.0.0.1:9",
   });
 });
+
+test("claudeEnv is an allowlist: unknown variables, including any future secret, never reach Claude Code", () => {
+  const env = claudeEnv(
+    { claudeConfigDir: "/c" },
+    { PATH: "/bin", HOME: "/h", LANG: "C.UTF-8", TZ: "UTC", SOME_NEW_SECRET: "s", ISOMUX_APP_TOKEN: "t", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "o" },
+  );
+  expect(env).toEqual({ PATH: "/bin", HOME: "/h", LANG: "C.UTF-8", TZ: "UTC", CLAUDE_CONFIG_DIR: "/c" });
+});

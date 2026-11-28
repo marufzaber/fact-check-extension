@@ -200,8 +200,12 @@ describe("limits, cancel and timeout", () => {
     expect(await res.json()).toEqual({
       error: { code: "too_many_running", message: "3 checks are already running — wait for one to finish" },
     });
-    await Bun.sleep(300);
-    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(3);
+    // Under load the fakes take a while to start: wait for all 3, then make sure no 4th appears.
+    const starts = () => fakeLog().filter((l) => l.event === "start").length;
+    const t0 = Date.now();
+    while (starts() < 3 && Date.now() - t0 < 5000) await Bun.sleep(25);
+    await Bun.sleep(200);
+    expect(starts()).toBe(3);
     for (const id of ids) runner.cancel(id);
   });
 

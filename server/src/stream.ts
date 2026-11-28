@@ -75,6 +75,9 @@ export class ClaudeStream {
     const message = isObj(msg.message) ? msg.message : {};
     const content = Array.isArray(message.content) ? message.content : [];
     const out: Progress[] = [];
+    // The final answer is a message with text and no tool call. With no tools at all
+    // (a personal claim), it is still the moment the step changes to "writing" (#7).
+    const hasToolUse = content.some((b) => isObj(b) && b.type === "tool_use");
     for (const block of content) {
       if (!isObj(block)) continue;
       if (block.type === "tool_use") {
@@ -97,7 +100,7 @@ export class ClaudeStream {
           this.toolCalls.push({ tool: name });
           if (name === "Read") out.push({ step: "reading", detail: "the image" });
         }
-      } else if (block.type === "text" && !err && !this.wroteVerdict && this.toolCalls.length > 0) {
+      } else if (block.type === "text" && !err && !this.wroteVerdict && !hasToolUse) {
         this.wroteVerdict = true;
         out.push({ step: "writing", detail: "Writing verdict" });
       }
