@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CheckRunner, MESSAGES, type CheckRunnerOptions } from "../src/checks.ts";
+import { CheckRunner, MESSAGES, planLimitMessage, type CheckRunnerOptions } from "../src/checks.ts";
 import type { Result } from "../src/result.ts";
 import type { CheckInput } from "../src/validate.ts";
 
@@ -133,11 +133,22 @@ describe("failures map to stream errors", () => {
     test(`${fixture} → ${code}, no retry`, async () => {
       const { runner, fakeLog } = setup(fixture);
       const evs = await readAll(runner.subscribe(await startId(runner)));
-      expect(final(evs)).toEqual({ event: "error", data: { code, message: MESSAGES[code as keyof typeof MESSAGES], ...extra } });
+      const message = extra?.resetsAt ? planLimitMessage(extra.resetsAt as string) : MESSAGES[code as keyof typeof MESSAGES];
+      expect(final(evs)).toEqual({ event: "error", data: { code, message, ...extra } });
       if (!extra) expect(final(evs).data.resetsAt).toBeUndefined();
       expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(1);
     });
   }
+
+  test("SPEC #30/#31 wording; a sign-out found by a check is reported (so /health stops caching ready)", async () => {
+    expect(planLimitMessage("2026-11-28T14:05:00.000Z")).toBe("Your Claude plan limit is reached — resets at 14:05 UTC");
+    expect(MESSAGES.plan_limit).toBe("Your Claude plan limit is reached — try again later");
+    expect(MESSAGES.claude_signed_out).toBe("The server's Claude sign-in needs renewing");
+    let signedOut = 0;
+    const { runner } = setup("signed-out", { onSignedOut: () => signedOut++ });
+    await readAll(runner.subscribe(await startId(runner)));
+    expect(signedOut).toBe(1);
+  });
 
   test("invalid output is retried once (#32)", async () => {
     const { runner, fakeLog, lines } = setup("invalid-output,success");

@@ -74,3 +74,30 @@ test("the entry point refuses to start without an access key", async () => {
   expect(await proc.exited).toBe(1);
   expect(await new Response(proc.stderr).text()).toContain("FC_ACCESS_KEY");
 });
+
+test("a check that finds Claude Code signed out makes the next /health say so at once (#31)", async () => {
+  const saved = { ...process.env };
+  process.env.FAKE_CLAUDE_STEP_MS = "0";
+  process.env.FAKE_CLAUDE_FIXTURE = "signed-out";
+  const app = await start(env());
+  try {
+    const base = `http://127.0.0.1:${app.server.port}`;
+    expect(await (await fetch(`${base}/health`, { headers: auth() })).json()).toEqual({ ok: true, claude: "ready" });
+    process.env.FAKE_CLAUDE_AUTH = "signed_out"; // the sign-in expires
+    const res = await fetch(`${base}/checks`, {
+      method: "POST",
+      headers: { ...auth(), "content-type": "application/json" },
+      body: JSON.stringify({ kind: "text", text: "Russia is the largest country by area.", ...ctx }),
+    });
+    const { checkId } = (await res.json()) as { checkId: string };
+    const events = await (await fetch(`${base}/checks/${checkId}/events`, { headers: auth() })).text();
+    expect(events).toContain('"code":"claude_signed_out"');
+    expect(await (await fetch(`${base}/health`, { headers: auth() })).json()).toEqual({ ok: true, claude: "signed_out" });
+  } finally {
+    await app.stop();
+    for (const k of ["FAKE_CLAUDE_STEP_MS", "FAKE_CLAUDE_FIXTURE", "FAKE_CLAUDE_AUTH"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});

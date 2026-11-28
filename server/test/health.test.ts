@@ -40,6 +40,9 @@ describe("cachedStatus", () => {
     t = 1000;
     expect(await get()).toBe("ready");
     expect(calls).toBe(2);
+    get.invalidate();
+    await get();
+    expect(calls).toBe(3);
   });
 });
 
