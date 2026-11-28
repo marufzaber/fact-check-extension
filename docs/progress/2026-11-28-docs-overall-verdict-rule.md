@@ -1,0 +1,1 @@
+2026-11-28 · Connoisseur · From QA's 2nd live run: the server now sets the overall verdict from the checkable claims by a fixed table (API rule 7), so mixed posts get the same answer every time; URL matching for sources ignores a leading www.
