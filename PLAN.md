@@ -30,7 +30,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* `curl` to `/health` on the HTTPS address with the key gets `claude: ready`; without it, `401`.
 - [ ] **T1.6 · Continuous deploy.** An Isomux webhook on GitHub's `workflow_run` (CI finished, `main`, success) reaches SWE One, which runs `server/deploy.sh`: pull a separate deploy copy, restart the app, check `/health`, and roll back to the previous commit on failure. #38.
   *Check:* a docs-only merge to `main` is live within 10 minutes; a deliberately broken health check rolls back.
-- [ ] **T1.7 · Extension package.** A CI job zips `extension/` as `fact-check-extension.zip` on every green `main` build, and attaches it to a GitHub Release on `v*` tags. #39.
+- [ ] **T1.7 · SWE Two · Extension package.** A CI job zips `extension/` as `fact-check-extension.zip` on every green `main` build, and attaches it to a GitHub Release on `v*` tags. #39.
   *Check:* the downloaded zip unpacks and loads in Chrome.
 
 ## Milestone 2: Extension against a mock server (SWE Two; can start right after T0.2)
