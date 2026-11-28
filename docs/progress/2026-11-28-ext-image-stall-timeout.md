@@ -1,0 +1,1 @@
+2026-11-28 · SWE Two · Image download limit is now a stall limit (15 s to answer, then 15 s with no bytes) instead of a 15 s total, so a slow but steady connection can download a near-5 MB image (it needed ≥ 2.7 Mbit/s before). Found by checking Owner's Chrome checklist step 7. A stalled download still fails within 15 s and is never used cut off.

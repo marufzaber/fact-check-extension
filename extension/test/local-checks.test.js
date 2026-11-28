@@ -141,6 +141,34 @@ describe("downloadImage (#6)", () => {
     const broken = new ReadableStream({ pull: (c) => c.error(new Error("reset")) });
     expect(await reason(downloadImage("https://cdn.example/x", { fetch: async () => new Response(broken) }))).toBe("unreachable");
   });
+  test("a slow but steady download finishes, even past the limit in total (Owner checklist step 7)", async () => {
+    let n = 0;
+    const body = new ReadableStream({
+      async pull(c) {
+        await Bun.sleep(25);
+        if (n === 0) c.enqueue(PNG);
+        else if (n < 12) c.enqueue(new Uint8Array(100));
+        else c.close();
+        n += 1;
+      },
+    });
+    const t0 = Date.now();
+    const r = await downloadImage("https://cdn.example/x", { fetch: async () => new Response(body), timeoutMs: 80 });
+    expect(r.mediaType).toBe("image/png");
+    expect(Date.now() - t0).toBeGreaterThan(80 * 2); // took well over one limit in total
+  });
+
+  test("a download that stalls midway → unreachable, never a cut-off image", async () => {
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(PNG); // a valid start, then silence
+      },
+    });
+    const t0 = Date.now();
+    expect(await reason(downloadImage("https://cdn.example/x", { fetch: async () => new Response(body), timeoutMs: 60 }))).toBe("unreachable");
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
   test("slow server → unreachable after the timeout", async () => {
     const hang = (_u, init) => new Promise((_, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted"))));
     expect(await reason(downloadImage("https://cdn.example/x", { fetch: hang, timeoutMs: 20 }))).toBe("unreachable");
