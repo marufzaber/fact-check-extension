@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resultFor } from "../dev/mock-server.ts";
 import { MESSAGES } from "../lib/messages.js";
-import { errorMessage, runCheck } from "../lib/run.js";
+import { runCheck } from "../lib/run.js";
 
 const settings = { serverUrl: "https://fc.example", accessKey: "k" };
 const body = { kind: "text", text: "x".repeat(20) };
@@ -35,13 +35,14 @@ describe("runCheck", () => {
 
   test("start fails → error card, no stream", async () => {
     const { api, calls } = fakeApi({ start: { ok: false, error: { code: "too_many_running" } } });
-    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "error", message: errorMessage({}) });
+    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "error", message: MESSAGES.tooManyRunning });
     expect(calls.stream).toBe(0);
   });
 
   test("stream ends in an error → error card", async () => {
-    const { api } = fakeApi({ end: { ok: false, error: { code: "plan_limit" } } });
-    expect((await runCheck({ settings, body, signal: new AbortController().signal, api })).state).toBe("error");
+    const { api } = fakeApi({ end: { ok: false, error: { code: "plan_limit", resetsAt: "2026-11-28T18:00:00Z" } } });
+    const out = await runCheck({ settings, body, signal: new AbortController().signal, api, now: new Date("2026-11-28T12:00:00Z"), timeZone: "Asia/Dhaka" });
+    expect(out).toEqual({ state: "error", message: "Your Claude plan limit is reached — resets at Sun 12:00 AM" });
   });
 
   test("an invalid result → Something went wrong, never a partial card (#32)", async () => {
@@ -55,31 +56,40 @@ describe("runCheck", () => {
     const p = runCheck({ settings, body, signal: ctrl.signal, api });
     await Bun.sleep(5);
     ctrl.abort();
-    expect(await p).toEqual({ state: "cancelled" });
+    expect(await p).toEqual({ state: "cancelled", message: MESSAGES.cancelled });
     expect(calls.cancel).toEqual(["c1"]);
   });
 
   test("Cancel while starting → cancelled, and a check that did start is cancelled", async () => {
     const ctrl = new AbortController();
     const { api, calls } = fakeApi({ start: () => (ctrl.abort(), { ok: true, checkId: "c2" }) });
-    expect(await runCheck({ settings, body, signal: ctrl.signal, api })).toEqual({ state: "cancelled" });
+    expect(await runCheck({ settings, body, signal: ctrl.signal, api })).toEqual({ state: "cancelled", message: MESSAGES.cancelled });
     expect(calls.cancel).toEqual(["c2"]);
     expect(calls.stream).toBe(0);
   });
 
+  test("a wrong key → the card message with a Settings link", async () => {
+    const { api } = fakeApi({ start: { ok: false, error: { code: "unauthorized" } } });
+    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({
+      state: "error",
+      message: "Wrong access key — check it in Settings",
+      settingsLink: true,
+    });
+  });
+
   test("a start that reports cancelled → cancelled", async () => {
     const { api } = fakeApi({ start: { ok: false, error: { code: "cancelled" } } });
-    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "cancelled" });
+    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "cancelled", message: MESSAGES.cancelled });
   });
 
   test("a stream that ends as cancelled by the server → cancelled", async () => {
     const { api } = fakeApi({ end: { ok: false, error: { code: "cancelled" } } });
-    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "cancelled" });
+    expect(await runCheck({ settings, body, signal: new AbortController().signal, api })).toEqual({ state: "cancelled", message: MESSAGES.cancelled });
   });
 
   test("a stream that returns after the abort → cancelled", async () => {
     const ctrl = new AbortController();
     const { api } = fakeApi({ streamWait: async () => ctrl.abort() });
-    expect(await runCheck({ settings, body, signal: ctrl.signal, api })).toEqual({ state: "cancelled" });
+    expect(await runCheck({ settings, body, signal: ctrl.signal, api })).toEqual({ state: "cancelled", message: MESSAGES.cancelled });
   });
 });

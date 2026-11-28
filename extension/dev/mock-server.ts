@@ -37,6 +37,7 @@ export const SCENARIOS = [
   "bad_model_output",
   "internal",
   "slow",
+  "timeout",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -267,6 +268,8 @@ export function createMockServer(opts: MockOptions = {}) {
         return at(n, () => end(check, "error", { code: "bad_model_output", message: "Something went wrong — try again" }));
       case "internal":
         return at(n, () => end(check, "error", { code: "internal", message: "Something went wrong — try again" }));
+      case "timeout": // as if 120 s had passed (#23)
+        return at(2, () => end(check, "error", { code: "timeout", message: "This check took too long — try a shorter selection" }));
       default:
         return at(n, () => end(check, "result", resultFor(check.scenario)));
     }

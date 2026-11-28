@@ -144,6 +144,7 @@ describe("event stream", () => {
     ["signed_out", "claude_signed_out"],
     ["bad_model_output", "bad_model_output"],
     ["internal", "internal"],
+    ["timeout", "timeout"],
   ])("[mock:%s] ends with error %s", async (scenario, code) => {
     start();
     const events = await readEvents(await startCheck(`A long enough claim here [mock:${scenario}]`));

@@ -28,6 +28,12 @@ export const MESSAGES = Object.freeze({
   saved: "Saved",
   // Beside Save, which also asks for image-download access (decision A).
   imageAccessNote: "Needed only to download an image you right-click. The extension never reads pages.",
+  // SPEC #23
+  timeout: "This check took too long — try a shorter selection",
+  // SPEC #30, when the server gives no reset time
+  planLimitLater: "Your Claude plan limit is reached — try again later",
+  // SPEC #33
+  tooManyRunning: "3 checks are already running — wait for one to finish",
   // Card states.
   checking: "Checking…",
   // SPEC #21
@@ -39,4 +45,9 @@ export const MESSAGES = Object.freeze({
 /** SPEC #5, with the real count. */
 export function tooLongMessage(count) {
   return `Selection too long (${count.toLocaleString("en-US")} / 5,000 characters) — select a smaller part`;
+}
+
+/** SPEC #30, with the reset time already formatted for the user. */
+export function planLimitMessage(time) {
+  return `Your Claude plan limit is reached — resets at ${time}`;
 }
