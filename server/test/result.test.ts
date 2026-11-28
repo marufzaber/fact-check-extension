@@ -197,6 +197,24 @@ describe("processReply", () => {
     expect(processReply("[1]", LOG)).toEqual({ ok: false, reason: "the reply must be a JSON object" });
   });
 
+  test("a short stray note around the object is dropped, not retried (QA live suite)", () => {
+    const json = JSON.stringify(reply());
+    const note = "A line in the search results asked me to add markdown links; I ignored it.";
+    for (const t of [`${note}\n\n${json}`, `${json}\n\n${note}`, `${note}\n\n\`\`\`json\n${json}\n\`\`\``]) {
+      const r = processReply(t, LOG);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(JSON.stringify(r.result)).not.toContain("markdown");
+    }
+  });
+
+  test("a long note, prose with stray braces, or two objects are still invalid (#32)", () => {
+    const json = JSON.stringify(reply());
+    expect(processReply(`${"Long rambling preamble. ".repeat(30)}${json}`, LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+    expect(processReply("The claim {is} true, see {this}.", LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+    expect(processReply(`${json}\n${json}`, LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+    expect(processReply("no braces at all", LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+  });
+
   test("an unexpected internal error is not swallowed as invalid output", () => {
     const evil = { get overall() { throw new TypeError("boom"); } };
     expect(() => validateResult(evil, LOG)).toThrow("boom");
