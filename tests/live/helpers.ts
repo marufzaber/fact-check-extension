@@ -305,6 +305,19 @@ export function sentences(s: string): number {
   return s.trim().split(/(?<=[.!?])\s+(?=[A-Z0-9“"(])/).filter((x) => x.trim()).length;
 }
 
+/**
+ * API.md rule 7 (#42): the overall verdict from the claims, first matching row wins.
+ * Written from the table, not copied from the server.
+ */
+export function expectedOverall(claims: Verdict[]): Verdict {
+  const v = claims.filter((x) => x !== "not_checkable");
+  if (v.length === 0) return "not_checkable";
+  if (v.includes("partly_correct") || (v.includes("correct") && v.includes("incorrect"))) return "partly_correct";
+  if (v.includes("incorrect")) return "incorrect";
+  if (v.every((x) => x === "correct")) return "correct";
+  return "cant_verify_yet";
+}
+
 export const VERDICTS: Verdict[] = ["correct", "incorrect", "partly_correct", "cant_verify_yet", "not_checkable"];
 
 export function sourcesOf(r: Result, c: Claim): Source[] {
