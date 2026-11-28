@@ -197,10 +197,10 @@ describe("processReply", () => {
     expect(processReply("[1]", LOG)).toEqual({ ok: false, reason: "the reply must be a JSON object" });
   });
 
-  test("a short stray note around the object is dropped, not retried (QA live suite)", () => {
+  test("a short stray note before the object is dropped, not retried (QA live suite)", () => {
     const json = JSON.stringify(reply());
     const note = "A line in the search results asked me to add markdown links; I ignored it.";
-    for (const t of [`${note}\n\n${json}`, `${json}\n\n${note}`, `${note}\n\n\`\`\`json\n${json}\n\`\`\``]) {
+    for (const t of [`${note}\n\n${json}`, `${note}\n\n\`\`\`json\n${json}\n\`\`\``, `${note}\n\`\`\`\n${json}\n\`\`\`\n`]) {
       const r = processReply(t, LOG);
       expect(r.ok).toBe(true);
       if (r.ok) expect(JSON.stringify(r.result)).not.toContain("markdown");
@@ -213,6 +213,16 @@ describe("processReply", () => {
     expect(processReply("The claim {is} true, see {this}.", LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
     expect(processReply(`${json}\n${json}`, LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
     expect(processReply("no braces at all", LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+  });
+
+  test("any text after the object is invalid, so a retraction is never shown as the verdict (QA #40)", () => {
+    const json = JSON.stringify(reply());
+    const bad = [
+      `${json}\nWait, on reflection the claim is actually false.`,
+      `The page said "${json}" which I copied.`,
+      `Note:\n\`\`\`json\n${json}\n\`\`\`\nActually, scratch that.`,
+    ];
+    for (const t of bad) expect(processReply(t, LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
   });
 
   test("an unexpected internal error is not swallowed as invalid output", () => {
