@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type CheckOutcome,
+  expectedOverall,
   type LiveServer,
   MAX_CLAUDE_RUNS,
   nonLatinLetters,
@@ -133,6 +134,8 @@ describe("every check (#7 #8 #9 #11 #16 #18)", () => {
       // #9: one of the five labels, everywhere.
       expect(VERDICTS).toContain(res.overall.verdict);
       for (const cl of res.claims) expect(VERDICTS).toContain(cl.verdict);
+      // #9 (rule 7, #42): the overall verdict follows from the claims shown.
+      expect(res.overall.verdict).toBe(expectedOverall(res.claims.map((cl) => cl.verdict)));
       // #8: 2–4 sentence explanation; a one-line summary and reason per claim.
       const n = sentences(res.overall.explanation);
       expect(n).toBeGreaterThanOrEqual(2);
@@ -223,9 +226,11 @@ describe("verdicts", () => {
 
   test("#17 sources that disagree: both sides shown, and ⚠️ or ❔", () => {
     const res = r("disagreement");
-    const stances = new Set(res.sources.map((s) => s.stance));
-    expect(stances.has("supports")).toBe(true);
-    expect(stances.has("contradicts")).toBe(true);
+    // "Shows sources on both sides": one claim cites at least one of each (#42's prompt rule).
+    expect(res.claims.some((c) => {
+      const st = new Set(sourcesOf(res, c).map((s) => s.stance));
+      return st.has("supports") && st.has("contradicts");
+    })).toBe(true);
     expect(["partly_correct", "cant_verify_yet"]).toContain(res.overall.verdict);
     for (const c of res.claims) {
       const st = new Set(sourcesOf(res, c).map((s) => s.stance));

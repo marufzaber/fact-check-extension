@@ -1,0 +1,1 @@
+2026-11-28 · QA Tester · Live suite: every result's overall verdict must follow API.md rule 7 (#42, written from the table, not copied from the server); #17 now needs one claim citing both a supporting and a contradicting source.
