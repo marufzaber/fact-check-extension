@@ -1,0 +1,195 @@
+// Turns Claude's final reply into a Result that follows docs/API.md exactly
+// (rules 1–7). A reply in the wrong shape, or not in English, is rejected so the
+// runner retries once (#32). Everything else is repaired, never invented.
+import type { ProcessResult } from "./checks.ts";
+
+export const VERDICTS = ["correct", "incorrect", "partly_correct", "cant_verify_yet", "not_checkable"] as const;
+export const CONFIDENCES = ["high", "medium", "low"] as const;
+export const NOT_CHECKABLE_TYPES = ["personal", "opinion", "satire", "prediction"] as const;
+export const STANCES = ["supports", "contradicts", "context"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+export interface Source {
+  id: string;
+  url: string;
+  siteName: string;
+  title: string;
+  publishedAt: string | null;
+  stance: (typeof STANCES)[number];
+}
+export interface Claim {
+  summary: string;
+  verdict: Verdict;
+  confidence: (typeof CONFIDENCES)[number];
+  reason: string;
+  notCheckableType: (typeof NOT_CHECKABLE_TYPES)[number] | null;
+  sourceIds: string[];
+}
+export interface Result {
+  overall: { verdict: Verdict; confidence: (typeof CONFIDENCES)[number]; explanation: string };
+  claimsFound: number;
+  claims: Claim[];
+  sources: Source[];
+}
+
+export const MAX_CLAIMS = 5;
+/** Share of letters allowed in non-Latin scripts before text counts as not English (#11, QA Q8). */
+export const MAX_NON_LATIN_SHARE = 0.2;
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
+
+class Invalid extends Error {}
+function need(cond: unknown, what: string): asserts cond {
+  if (!cond) throw new Invalid(what);
+}
+
+function text(v: unknown, what: string, max: number): string {
+  need(typeof v === "string" && v.trim() !== "", `${what} must be a non-empty string`);
+  return (v as string).replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** Letters in non-Latin scripts, as a share of all letters. */
+export function nonLatinShare(s: string): number {
+  const letters = s.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return 0;
+  const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  return (letters.length - latin) / letters.length;
+}
+
+/** The form of a URL used to compare a cited link with the tool log. */
+export function normalizeUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  // WebFetch upgrades http to https, so the scheme doesn't matter; neither do
+  // the fragment, a default port or a trailing slash.
+  const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, "") : "";
+  return `${u.hostname.toLowerCase()}${u.port ? `:${u.port}` : ""}${path}${u.search}`;
+}
+
+function hostLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "Source";
+  }
+}
+
+/** Parses the reply text: one JSON object, optionally in a ```json fence. */
+export function parseReply(textIn: string): unknown {
+  const fenced = textIn.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  return JSON.parse(fenced?.[1] ?? textIn);
+}
+
+export function validateResult(raw: unknown, toolLog: ReadonlySet<string>): ProcessResult {
+  try {
+    return { ok: true, result: build(raw, toolLog) };
+  } catch (e) {
+    if (e instanceof Invalid) return { ok: false, reason: e.message };
+    throw e;
+  }
+}
+
+function build(raw: unknown, toolLog: ReadonlySet<string>): Result {
+  need(isObj(raw), "the reply must be a JSON object");
+  const o = raw.overall;
+  need(isObj(o), "overall is missing");
+  need(oneOf(VERDICTS, o.verdict), "overall.verdict is not one of the five labels");
+  need(oneOf(CONFIDENCES, o.confidence), "overall.confidence is invalid");
+  const overall = { verdict: o.verdict, confidence: o.confidence, explanation: text(o.explanation, "overall.explanation", 2000) };
+
+  need(Array.isArray(raw.claims) && raw.claims.length > 0, "claims must be a non-empty list");
+  const allClaims = raw.claims as unknown[];
+  // Rule 1: at most 5 claims; keep the first 5 and the count of claims found. No retry.
+  const claims: Claim[] = allClaims.slice(0, MAX_CLAIMS).map((c, i) => {
+    need(isObj(c), `claims[${i}] must be an object`);
+    need(oneOf(VERDICTS, c.verdict), `claims[${i}].verdict is not one of the five labels`);
+    need(oneOf(CONFIDENCES, c.confidence), `claims[${i}].confidence is invalid`);
+    const notCheckable = c.verdict === "not_checkable";
+    if (notCheckable) need(oneOf(NOT_CHECKABLE_TYPES, c.notCheckableType), `claims[${i}].notCheckableType is required for not_checkable`);
+    need(c.sourceIds === undefined || (Array.isArray(c.sourceIds) && c.sourceIds.every((s) => typeof s === "string")), `claims[${i}].sourceIds must be a list of ids`);
+    return {
+      summary: text(c.summary, `claims[${i}].summary`, 300),
+      verdict: c.verdict,
+      confidence: c.confidence,
+      reason: text(c.reason, `claims[${i}].reason`, 500),
+      notCheckableType: notCheckable ? (c.notCheckableType as Claim["notCheckableType"]) : null,
+      // Rule 6: a not_checkable claim has no sources.
+      sourceIds: notCheckable ? [] : [...new Set((c.sourceIds as string[] | undefined) ?? [])],
+    };
+  });
+  const found = typeof raw.claimsFound === "number" && Number.isInteger(raw.claimsFound) ? raw.claimsFound : 0;
+  const claimsFound = Math.max(found, allClaims.length);
+
+  // Rule 2: user-facing text in English.
+  for (const [what, s] of [
+    ["overall.explanation", overall.explanation],
+    ...claims.flatMap((c, i) => [[`claims[${i}].summary`, c.summary], [`claims[${i}].reason`, c.reason]]),
+  ] as [string, string][]) {
+    need(nonLatinShare(s) <= MAX_NON_LATIN_SHARE, `${what} is not in English`);
+  }
+
+  need(raw.sources === undefined || Array.isArray(raw.sources), "sources must be a list");
+  const logged = new Set([...toolLog].map(normalizeUrl).filter((u): u is string => u !== null));
+  const sources: Source[] = [];
+  const seen = new Set<string>();
+  for (const [i, s] of ((raw.sources as unknown[] | undefined) ?? []).entries()) {
+    need(isObj(s), `sources[${i}] must be an object`);
+    need(typeof s.id === "string" && s.id !== "", `sources[${i}].id is missing`);
+    need(typeof s.url === "string", `sources[${i}].url is missing`);
+    need(oneOf(STANCES, s.stance), `sources[${i}].stance is invalid`);
+    if (seen.has(s.id as string)) continue;
+    seen.add(s.id as string);
+    // Rule 3: only links Claude actually got from a search or opened in this check.
+    const norm = normalizeUrl(s.url as string);
+    if (norm === null || !logged.has(norm)) continue;
+    const url = (s.url as string).trim();
+    sources.push({
+      id: s.id as string,
+      url,
+      siteName: typeof s.siteName === "string" && s.siteName.trim() ? s.siteName.trim().slice(0, 100) : hostLabel(url),
+      title: typeof s.title === "string" && s.title.trim() ? s.title.replace(/\s+/g, " ").trim().slice(0, 300) : hostLabel(url),
+      publishedAt: typeof s.publishedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.publishedAt) ? s.publishedAt : null,
+      stance: s.stance,
+    });
+  }
+
+  // Rule 5: ids point at existing sources.
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  for (const c of claims) c.sourceIds = c.sourceIds.filter((id) => byId.has(id));
+
+  for (const c of claims) {
+    // Rule 3: a ✅/❌ claim left with no sources can't stand.
+    if ((c.verdict === "correct" || c.verdict === "incorrect") && c.sourceIds.length === 0) c.verdict = "cant_verify_yet";
+    // Rule 4: sources on both sides can't give a ✅/❌.
+    const stances = new Set(c.sourceIds.map((id) => byId.get(id)?.stance));
+    if ((c.verdict === "correct" || c.verdict === "incorrect") && stances.has("supports") && stances.has("contradicts")) {
+      c.verdict = "partly_correct";
+    }
+  }
+  // Rule 7: an overall ✅/❌ needs at least one ✅/❌ claim behind it.
+  if ((overall.verdict === "correct" || overall.verdict === "incorrect") && !claims.some((c) => c.verdict === "correct" || c.verdict === "incorrect")) {
+    overall.verdict = "cant_verify_yet";
+  }
+
+  // Rule 5: drop sources no claim uses.
+  const used = new Set(claims.flatMap((c) => c.sourceIds));
+  return { overall, claimsFound, claims, sources: sources.filter((s) => used.has(s.id)) };
+}
+
+/** The runner's result processor: parse, then validate against the tool log. */
+export function processReply(replyText: string, toolLog: ReadonlySet<string>): ProcessResult {
+  let raw: unknown;
+  try {
+    raw = parseReply(replyText);
+  } catch {
+    return { ok: false, reason: "the reply is not JSON" };
+  }
+  return validateResult(raw, toolLog);
+}

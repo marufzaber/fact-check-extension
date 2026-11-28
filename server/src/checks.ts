@@ -9,6 +9,7 @@ import { claudeArgs } from "./claude-args.ts";
 import { claudeEnv } from "./claude-env.ts";
 import { errorResponse } from "./errors.ts";
 import { checkMessage, IMAGE_FILE_EXT, SYSTEM_PROMPT } from "./prompt.ts";
+import { processReply } from "./result.ts";
 import { ClaudeStream, type Progress, type RunOutcome } from "./stream.ts";
 import type { CheckInput } from "./validate.ts";
 
@@ -24,20 +25,8 @@ export const MESSAGES: Record<StreamErrorCode, string> = {
 };
 
 export type ProcessResult = { ok: true; result: unknown } | { ok: false; reason: string };
-/** Turns Claude's final text into a result. T1.3 replaces the default with the full API.md rules. */
+/** Turns Claude's final text into a result (default: result.ts, the API.md rules). */
 export type ResultProcessor = (text: string, toolLog: ReadonlySet<string>) => ProcessResult;
-
-/** Minimal default: the reply must be one JSON object (a ```json fence is tolerated). */
-export const parseJsonObject: ResultProcessor = (text) => {
-  const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
-  try {
-    const value: unknown = JSON.parse(fenced?.[1] ?? text);
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) return { ok: true, result: value };
-  } catch {
-    // fall through
-  }
-  return { ok: false, reason: "not a JSON object" };
-};
 
 export interface CheckRunnerOptions {
   claudePath: string;
@@ -111,7 +100,7 @@ export class CheckRunner {
       noStreamMs: 30_000,
       killGraceMs: 2_000,
       heartbeatMs: 15_000,
-      processResult: parseJsonObject,
+      processResult: processReply,
       log: (line) => console.log(line),
       ...opts,
     };
@@ -294,7 +283,14 @@ export class CheckRunner {
     };
     switch (outcome.kind) {
       case "ok": {
-        const r = this.o.processResult(outcome.text, check.toolLog);
+        let r: ProcessResult;
+        try {
+          r = this.o.processResult(outcome.text, check.toolLog);
+        } catch {
+          this.fail(check, "internal", "result processing failed");
+          this.release(check);
+          return;
+        }
         if (r.ok) {
           this.end(check, { event: "result", data: r.result }, "result");
           this.release(check);

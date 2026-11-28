@@ -1,0 +1,191 @@
+import { describe, expect, test } from "bun:test";
+import { nonLatinShare, normalizeUrl, processReply, validateResult, type Result } from "../src/result.ts";
+
+const LOG = new Set(["https://en.wikipedia.org/wiki/Russia", "https://www.britannica.com/place/Russia", "https://Www.example.org/a/"]);
+const src = (id: string, url: string, stance = "supports", extra: object = {}) => ({
+  id, url, siteName: "Site", title: "Title", publishedAt: "2024-01-02", stance, ...extra,
+});
+const claim = (verdict: string, sourceIds: string[], extra: object = {}) => ({
+  summary: "Russia is the largest country by area.", verdict, confidence: "high", reason: "Reference lists agree.",
+  notCheckableType: null, sourceIds, ...extra,
+});
+const reply = (over: object = {}) => ({
+  overall: { verdict: "correct", confidence: "high", explanation: "Russia is the largest country. Lists agree." },
+  claimsFound: 1,
+  claims: [claim("correct", ["s1"])],
+  sources: [src("s1", "https://en.wikipedia.org/wiki/Russia")],
+  ...over,
+});
+const ok = (raw: unknown, log: ReadonlySet<string> = LOG): Result => {
+  const r = validateResult(raw, log);
+  if (!r.ok) throw new Error(r.reason);
+  return r.result as Result;
+};
+const bad = (raw: unknown) => {
+  const r = validateResult(raw, LOG);
+  expect(r.ok).toBe(false);
+  return r.ok ? "" : r.reason;
+};
+
+describe("shape (#8, #9, #32)", () => {
+  test("a good reply passes unchanged", () => {
+    expect(ok(reply())).toEqual(reply() as unknown as Result);
+  });
+
+  test("wrong shapes are rejected, so the runner retries", () => {
+    expect(bad(null)).toContain("JSON object");
+    expect(bad(reply({ overall: undefined }))).toContain("overall");
+    expect(bad(reply({ overall: { verdict: "true", confidence: "high", explanation: "x" } }))).toContain("five labels");
+    expect(bad(reply({ overall: { verdict: "correct", confidence: "sure", explanation: "x" } }))).toContain("confidence");
+    expect(bad(reply({ overall: { verdict: "correct", confidence: "high", explanation: "  " } }))).toContain("explanation");
+    expect(bad(reply({ claims: [] }))).toContain("non-empty");
+    expect(bad(reply({ claims: ["x"] }))).toContain("object");
+    expect(bad(reply({ claims: [claim("mostly_true", [])] }))).toContain("five labels");
+    expect(bad(reply({ claims: [claim("correct", [], { confidence: undefined })] }))).toContain("confidence");
+    expect(bad(reply({ claims: [claim("correct", [], { reason: 3 })] }))).toContain("reason");
+    expect(bad(reply({ claims: [claim("not_checkable", [])] }))).toContain("notCheckableType");
+    expect(bad(reply({ claims: [claim("correct", "s1" as unknown as string[])] }))).toContain("sourceIds");
+    expect(bad(reply({ sources: "none" }))).toContain("sources");
+    expect(bad(reply({ sources: [3] }))).toContain("object");
+    expect(bad(reply({ sources: [{ url: "https://en.wikipedia.org/wiki/Russia", stance: "supports" }] }))).toContain("id");
+    expect(bad(reply({ sources: [{ id: "s1", stance: "supports" }] }))).toContain("url");
+    expect(bad(reply({ sources: [src("s1", "https://en.wikipedia.org/wiki/Russia", "neutral")] }))).toContain("stance");
+  });
+
+  test("small things are repaired, not retried", () => {
+    const r = ok(
+      reply({
+        claims: [claim("correct", ["s1", "s1"], { notCheckableType: "opinion", summary: "  two\n lines " }), claim("cant_verify_yet", [])],
+        claimsFound: "lots",
+        sources: [src("s1", " https://en.wikipedia.org/wiki/Russia ", "supports", { siteName: "", title: null, publishedAt: "June 2022" })],
+      }),
+    );
+    expect(r.claims[0]).toMatchObject({ summary: "two lines", notCheckableType: null, sourceIds: ["s1"] });
+    expect(r.claimsFound).toBe(2);
+    expect(r.sources[0]).toEqual({
+      id: "s1", url: "https://en.wikipedia.org/wiki/Russia", siteName: "en.wikipedia.org", title: "en.wikipedia.org",
+      publishedAt: null, stance: "supports",
+    });
+    const noSources = ok({ ...reply(), sources: undefined, claims: [claim("partly_correct", [])] });
+    expect(noSources.sources).toEqual([]);
+    const noIds = ok(reply({ claims: [claim("cant_verify_yet", undefined as unknown as string[])] }));
+    expect(noIds.claims[0]?.sourceIds).toEqual([]);
+  });
+});
+
+describe("rule 1: at most 5 claims (#10)", () => {
+  test("keeps the first 5 and the number found", () => {
+    const claims = Array.from({ length: 7 }, (_, i) => claim("cant_verify_yet", [], { summary: `Claim number ${i}` }));
+    const r = ok(reply({ claims, claimsFound: 3 }));
+    expect(r.claims.map((c) => c.summary)).toEqual([0, 1, 2, 3, 4].map((i) => `Claim number ${i}`));
+    expect(r.claimsFound).toBe(7);
+    expect(ok(reply({ claims: claims.slice(0, 5), claimsFound: 8 })).claimsFound).toBe(8);
+  });
+});
+
+describe("rule 2: English (#11)", () => {
+  test("non-Latin text in explanation, summary or reason is rejected; a quoted name or source title is fine", () => {
+    expect(bad(reply({ overall: { verdict: "correct", confidence: "high", explanation: "পদ্মা সেতু ৬.১৫ কিমি লম্বা।" } }))).toContain("English");
+    expect(bad(reply({ claims: [claim("correct", ["s1"], { summary: "Россия — самая большая страна" })] }))).toContain("English");
+    expect(bad(reply({ claims: [claim("correct", ["s1"], { reason: "Источники согласны." })] }))).toContain("English");
+    const fine = ok(
+      reply({
+        claims: [claim("correct", ["s1"], { summary: "The Padma Bridge (পদ্মা সেতু) is 6.15 km long, as Bangladesh's government says." })],
+        sources: [src("s1", "https://en.wikipedia.org/wiki/Russia", "supports", { title: "পদ্মা সেতু - উইকিপিডিয়া" })],
+      }),
+    );
+    expect(fine.sources[0]?.title).toBe("পদ্মা সেতু - উইকিপিডিয়া");
+    expect(fine.claims[0]?.summary).toContain("Padma");
+  });
+
+  test("nonLatinShare", () => {
+    expect(nonLatinShare("Hello")).toBe(0);
+    expect(nonLatinShare("123 !?")).toBe(0);
+    expect(nonLatinShare("Café naïve")).toBe(0);
+    expect(nonLatinShare("ab日本")).toBe(0.5);
+  });
+});
+
+describe("rule 3: only links from this check's tool log (#16)", () => {
+  test("unlogged links are dropped; a ✅/❌ left with none becomes ❔", () => {
+    const r = ok(
+      reply({
+        claims: [claim("correct", ["s1", "s9"]), claim("incorrect", ["s9"], { summary: "The Moon is cheese, says a post." })],
+        claimsFound: 2,
+        sources: [src("s1", "https://en.wikipedia.org/wiki/Russia"), src("s9", "https://invented.example/proof")],
+      }),
+    );
+    expect(r.sources.map((s) => s.id)).toEqual(["s1"]);
+    expect(r.claims[0]).toMatchObject({ verdict: "correct", sourceIds: ["s1"] });
+    expect(r.claims[1]).toMatchObject({ verdict: "cant_verify_yet", sourceIds: [] });
+  });
+
+  test("matching ignores scheme, host case, fragment, default port and a trailing slash, but not the path or query", () => {
+    const log = new Set(["https://Www.example.org/a/", "https://news.test/p?id=1"]);
+    const urls = (url: string) => ok(reply({ sources: [src("s1", url)] }), log).sources.length;
+    expect(urls("http://www.example.org/a")).toBe(1);
+    expect(urls("https://WWW.EXAMPLE.ORG:443/a#top")).toBe(1);
+    expect(urls("https://www.example.org/b")).toBe(0);
+    expect(urls("https://news.test/p?id=2")).toBe(0);
+    expect(urls("https://news.test/p?id=1")).toBe(1);
+    expect(urls("javascript:alert(1)")).toBe(0);
+    expect(urls("not a url")).toBe(0);
+  });
+
+  test("normalizeUrl", () => {
+    expect(normalizeUrl("https://A.test/")).toBe("a.test");
+    expect(normalizeUrl("https://a.test:8443/x/")).toBe("a.test:8443/x");
+    expect(normalizeUrl("ftp://a.test/")).toBeNull();
+  });
+});
+
+describe("rule 4: sources on both sides (#17)", () => {
+  test("a ✅/❌ claim with supports and contradicts becomes ⚠️; others keep their verdict", () => {
+    const sources = [src("s1", "https://en.wikipedia.org/wiki/Russia"), src("s2", "https://www.britannica.com/place/Russia", "contradicts")];
+    const r = ok(reply({ claims: [claim("incorrect", ["s1", "s2"])], sources }));
+    expect(r.claims[0]?.verdict).toBe("partly_correct");
+    expect(ok(reply({ claims: [claim("cant_verify_yet", ["s1", "s2"])], sources })).claims[0]?.verdict).toBe("cant_verify_yet");
+    const context = [src("s1", "https://en.wikipedia.org/wiki/Russia"), src("s2", "https://www.britannica.com/place/Russia", "context")];
+    expect(ok(reply({ claims: [claim("correct", ["s1", "s2"])], sources: context })).claims[0]?.verdict).toBe("correct");
+  });
+});
+
+describe("rules 5, 6, 7", () => {
+  test("rule 5: dangling ids removed, unused sources removed, duplicate ids keep the first", () => {
+    const r = ok(
+      reply({
+        claims: [claim("correct", ["s1", "nope"])],
+        sources: [src("s1", "https://en.wikipedia.org/wiki/Russia"), src("s1", "https://www.britannica.com/place/Russia"), src("s3", "https://www.britannica.com/place/Russia")],
+      }),
+    );
+    expect(r.claims[0]?.sourceIds).toEqual(["s1"]);
+    expect(r.sources.map((s) => s.url)).toEqual(["https://en.wikipedia.org/wiki/Russia"]);
+  });
+
+  test("rule 6: a 💬 claim has no sources", () => {
+    const r = ok(reply({ claims: [claim("correct", ["s1"]), claim("not_checkable", ["s1"], { notCheckableType: "personal" })], claimsFound: 2 }));
+    expect(r.claims[1]).toMatchObject({ notCheckableType: "personal", sourceIds: [] });
+  });
+
+  test("rule 7: an overall ✅/❌ with no ✅/❌ claim left becomes ❔, after rules 3 and 4", () => {
+    const r = ok(reply({ claims: [claim("correct", ["s9"])], sources: [src("s9", "https://invented.example/")] }));
+    expect(r.claims[0]?.verdict).toBe("cant_verify_yet");
+    expect(r.overall.verdict).toBe("cant_verify_yet");
+    const kept = ok(reply({ overall: { verdict: "partly_correct", confidence: "low", explanation: "Mixed." }, claims: [claim("cant_verify_yet", [])] }));
+    expect(kept.overall.verdict).toBe("partly_correct");
+  });
+});
+
+describe("processReply", () => {
+  test("parses plain or fenced JSON; anything else is invalid", () => {
+    expect(processReply(JSON.stringify(reply()), LOG).ok).toBe(true);
+    expect(processReply("```json\n" + JSON.stringify(reply()) + "\n```", LOG).ok).toBe(true);
+    expect(processReply("Russia is the largest country.", LOG)).toEqual({ ok: false, reason: "the reply is not JSON" });
+    expect(processReply("[1]", LOG)).toEqual({ ok: false, reason: "the reply must be a JSON object" });
+  });
+
+  test("an unexpected internal error is not swallowed as invalid output", () => {
+    const evil = { get overall() { throw new TypeError("boom"); } };
+    expect(() => validateResult(evil, LOG)).toThrow("boom");
+  });
+});
