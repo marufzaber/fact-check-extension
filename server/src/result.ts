@@ -85,10 +85,30 @@ function hostLabel(url: string): string {
   }
 }
 
-/** Parses the reply text: one JSON object, optionally in a ```json fence. */
+/** Stray text before the JSON object that is tolerated (and dropped, never shown). */
+export const MAX_STRAY_CHARS = 500;
+
+/**
+ * Parses the reply text: one JSON object, optionally in a ```json fence. A short
+ * stray note before it (models sometimes remark on a tool's formatting reminder)
+ * is dropped instead of costing a whole retry. Nothing but a closing fence may
+ * follow the object: a note after it could retract the verdict. Anything else, a
+ * longer note, or anything that isn't exactly one object counts as invalid (#32).
+ */
 export function parseReply(textIn: string): unknown {
-  const fenced = textIn.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
-  return JSON.parse(fenced?.[1] ?? textIn);
+  const text = textIn.trim();
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  try {
+    return JSON.parse(fenced?.[1] ?? text);
+  } catch (e) {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start === -1 || end <= start) throw e;
+    if (!/^\s*(?:```)?$/.test(text.slice(end + 1))) throw e;
+    // An opening fence just before the object is fine; the note itself must be short.
+    if (text.slice(0, start).replace(/```(?:json)?\s*$/, "").trim().length > MAX_STRAY_CHARS) throw e;
+    return JSON.parse(text.slice(start, end + 1));
+  }
 }
 
 export function validateResult(raw: unknown, toolLog: ReadonlySet<string>): ProcessResult {
