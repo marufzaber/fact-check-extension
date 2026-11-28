@@ -1,7 +1,7 @@
 .PHONY: check install typecheck test coverage live
 
 # Everything that doesn't call real Claude. CI runs this.
-check: install debug
+check: install typecheck test coverage
 
 install:
 	bun install --frozen-lockfile
@@ -24,10 +24,3 @@ live: install
 	else \
 		echo "No live tests yet (tests/live/)."; \
 	fi
-
-debug:
-	@echo "== tsc"; timeout 120 bunx tsc -p tsconfig.json; echo "tsc exit $$?"
-	@for f in $$(ls extension/test/*.test.* server/test/*.test.ts tests/**/*.test.ts 2>/dev/null); do \
-		echo "== $$f"; date +%T; timeout 60 bun test --timeout 10000 ./$$f 2>&1 | tail -25; echo "exit $$? for $$f"; \
-	done
-	@echo "== full"; timeout 120 bun test 2>&1 | tail -30; echo "full exit $$?"

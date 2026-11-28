@@ -20,7 +20,20 @@ jobs:
   check:
     name: make check (tests, types, coverage floor)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - tsc
+          - extension/test/health.test.js
+          - extension/test/menus-cards.test.js
+          - extension/test/messages.test.js
+          - extension/test/mock-server.test.ts
+          - extension/test/pending.test.js
+          - extension/test/settings.test.js
+          - all-no-coverage
+          - all-coverage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,7 +41,20 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - run: make check
+      - run: bun install --frozen-lockfile
+      - name: run part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          free -m
+          ulimit -v 4000000
+          case "$PART" in
+            tsc) timeout -k 5 120 bunx tsc -p tsconfig.json ;;
+            all-no-coverage) timeout -k 5 150 bun test ;;
+            all-coverage) timeout -k 5 150 bun test --coverage ;;
+            *) timeout -k 5 150 bun test "./$PART" ;;
+          esac
+          echo "exit $?"
 
   e2e:
     name: extension e2e (Playwright, fake Claude)
