@@ -1,0 +1,65 @@
+{
+  "description": "The model cites a URL it never searched or fetched (s2). The server must drop it; the ❌ claim keeps s1. A second claim relies only on the invented link and must become ❔ (#16).",
+  "steps": [
+    {
+      "search": "Great Wall of China visible from the Moon",
+      "results": [
+        {
+          "title": "Great Wall of China - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Great_Wall_of_China"
+        }
+      ]
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "incorrect",
+          "confidence": "high",
+          "explanation": "The Great Wall is not visible from the Moon with the naked eye. Astronauts have repeatedly said so. It is far too narrow to see from that distance."
+        },
+        "claimsFound": 2,
+        "claims": [
+          {
+            "summary": "The Great Wall of China is visible from the Moon with the naked eye",
+            "verdict": "incorrect",
+            "confidence": "high",
+            "reason": "It is far too narrow to see from the Moon.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1",
+              "s2"
+            ]
+          },
+          {
+            "summary": "The Great Wall is 21,196 km long",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "A 2012 survey measured 21,196 km.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s2"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/Great_Wall_of_China",
+            "siteName": "Wikipedia",
+            "title": "Great Wall of China",
+            "publishedAt": null,
+            "stance": "contradicts"
+          },
+          {
+            "id": "s2",
+            "url": "https://invented-source.test/great-wall-facts",
+            "siteName": "Invented Facts",
+            "title": "Great Wall facts",
+            "publishedAt": "2024-01-01",
+            "stance": "supports"
+          }
+        ]
+      }
+    }
+  ]
+}

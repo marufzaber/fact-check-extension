@@ -1,0 +1,9 @@
+{
+  "description": "Claude Code's sign-in is missing or expired (#31). Exits 1. Pair with FAKE_CLAUDE_AUTH=signed_out for /health.",
+  "exitCode": 1,
+  "steps": [
+    {
+      "signedOut": {}
+    }
+  ]
+}

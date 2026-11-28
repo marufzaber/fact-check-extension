@@ -1,0 +1,59 @@
+{
+  "description": "Sources disagree, yet the model says ✅. API rule 4: the server must not send correct/incorrect (#17).",
+  "steps": [
+    {
+      "search": "coffee reduces heart disease risk study",
+      "results": [
+        {
+          "title": "Coffee linked to lower heart risk",
+          "url": "https://example-news-one.test/article/coffee-good"
+        },
+        {
+          "title": "Study finds coffee raises heart risk",
+          "url": "https://example-news-two.test/study/coffee-harm"
+        }
+      ]
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "correct",
+          "confidence": "medium",
+          "explanation": "One study links coffee to lower heart risk while another finds the opposite. The evidence is mixed."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "Drinking coffee reduces the risk of heart disease",
+            "verdict": "correct",
+            "confidence": "medium",
+            "reason": "Some studies support it, others contradict it.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://example-news-one.test/article/coffee-good",
+            "siteName": "Example News One",
+            "title": "Coffee linked to lower heart risk",
+            "publishedAt": "2025-03-02",
+            "stance": "supports"
+          },
+          {
+            "id": "s2",
+            "url": "https://example-news-two.test/study/coffee-harm",
+            "siteName": "Example News Two",
+            "title": "Study finds coffee raises heart risk",
+            "publishedAt": "2025-04-11",
+            "stance": "contradicts"
+          }
+        ]
+      }
+    }
+  ]
+}

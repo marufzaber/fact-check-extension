@@ -1,0 +1,11 @@
+{
+  "description": "The model answers in prose, not JSON. The server retries once, then sends bad_model_output (#32).",
+  "steps": [
+    {
+      "text": "Let me think about this."
+    },
+    {
+      "resultText": "I believe this claim is mostly true, though I couldn't find a definitive source."
+    }
+  ]
+}

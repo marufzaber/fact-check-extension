@@ -1,0 +1,52 @@
+{
+  "description": "Quote-card image check: reads the check's own image file, then one search; finds a false statistic (#19).",
+  "steps": [
+    {
+      "read": "$IMAGE"
+    },
+    {
+      "text": "The image says: \"90% of people only use 10% of their brain\"."
+    },
+    {
+      "search": "do humans use only 10% of their brain",
+      "results": [
+        {
+          "title": "Ten percent of the brain myth - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Ten_percent_of_the_brain_myth"
+        }
+      ]
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "incorrect",
+          "confidence": "high",
+          "explanation": "The image claims people use only 10% of their brain. Brain imaging shows almost all of the brain is active over a day. The 10% figure is a well-known myth."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "Humans use only 10% of their brain",
+            "verdict": "incorrect",
+            "confidence": "high",
+            "reason": "Imaging shows activity across nearly the whole brain.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/Ten_percent_of_the_brain_myth",
+            "siteName": "Wikipedia",
+            "title": "Ten percent of the brain myth",
+            "publishedAt": null,
+            "stance": "contradicts"
+          }
+        ]
+      }
+    }
+  ]
+}

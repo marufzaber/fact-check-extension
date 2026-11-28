@@ -1,0 +1,11 @@
+{
+  "description": "Claude plan limit reached, with a reset time (#30). Exits 1. Shape is a best guess until a real recording exists.",
+  "exitCode": 1,
+  "steps": [
+    {
+      "planLimit": {
+        "resetsAt": 1795874400
+      }
+    }
+  ]
+}

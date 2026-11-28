@@ -1,0 +1,9 @@
+{
+  "description": "Claude Code exits 1 with an error on stderr and no result message (server maps to internal or retries).",
+  "exitCode": 1,
+  "steps": [
+    {
+      "stderr": "Error: something unexpected happened"
+    }
+  ]
+}
