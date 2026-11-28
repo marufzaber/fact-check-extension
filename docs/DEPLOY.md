@@ -2,6 +2,21 @@
 
 The server runs as an Isomux app on Owner's box and listens on `127.0.0.1:<app port>`. Isomux app addresses sit behind the office sign-in, which an extension can't pass (`docs/SPIKE-T0.1.md`). So the server gets **its own address**, `https://factcheck.ai-bangla-techno-song.isomux.app`, served by a separate Caddy site block. Decided by Owner on 2026-11-28 (SPEC §5).
 
+## The app
+
+Registered as the Isomux app **`fact-check`**, on port **21000**, which stays fixed for the app's life. Its command is `sh deploy/run.sh`, run in the deploy copy `~/fc/deploy`; T1.6 keeps that copy on `main`. `deploy/run.sh` finds `claude` and starts `server/src/main.ts`. Apps don't get `claude` on `PATH`, so it falls back to the Claude Code that Isomux ships, unmodified.
+
+## The access key
+
+The server makes the key itself on first start: 256 random bits, written as 43 base64url characters.
+- **Where:** `$ISOMUX_APP_DATA_DIR/access-key` (`/home/isomux/.isomux/apps/data/fact-check/access-key`), file mode 600, folder mode 700.
+- **Logging:** the server logs only *where* the key is, never the key.
+- **Override:** `FC_ACCESS_KEY` replaces the file if it's ever set.
+- **How Owner gets it:** once, over SSH, at the end of the setup below. It goes into the extension's Settings.
+- **To change it:** delete the file and restart the app; a new key is made.
+
+Decided 2026-11-28 with Connoisseur, so that Owner never has to invent a key.
+
 ## The Caddy block
 
 [`deploy/factcheck.caddy`](../deploy/factcheck.caddy) is installed as `/etc/caddy/factcheck.caddy`, with `APP_PORT` replaced by the app's port. The installer-managed `/etc/caddy/Caddyfile` gets one extra line at the end: `import /etc/caddy/factcheck.caddy`.
@@ -17,47 +32,21 @@ The block is in its own file, so only the `import` line can be lost. Then `factc
 
 ## Owner's one-time root step
 
-SWE One sends these steps as an Ask at T1.5, with the real port filled in. They're kept here so the steps can be repeated.
+Done on 2026-11-28. The steps are kept here so they can be repeated, for example after an Isomux upgrade drops the `import` line.
 
-1. On your own computer, open a terminal: on a Mac, the **Terminal** app; on Windows, **PowerShell**.
-2. Connect to the server with the administrator key you saved at signup (replace the path with where your key file is):
-   - Mac: `ssh -i ~/Downloads/<your key file> root@ai-bangla-techno-song.isomux.app`
-   - Windows: `ssh -i $HOME\Downloads\<your key file> root@ai-bangla-techno-song.isomux.app`
+1. On your own computer, open **Terminal** (Mac) or **PowerShell** (Windows), and connect with the administrator key file you saved at signup:
+   `ssh -i <path to your key file> root@ai-bangla-techno-song.isomux.app`
+   On a Mac you can type `ssh -i `, drag the key file from Finder into the window, then type ` root@ai-bangla-techno-song.isomux.app`.
+   - If you only have the key as text (in a notes app), save it as a file first. Paste `mkdir -p ~/.ssh && pbpaste > ~/.ssh/isomux-admin && echo >> ~/.ssh/isomux-admin && chmod 600 ~/.ssh/isomux-admin` into Terminal **without pressing Enter**, copy the key from your notes, *then* press Enter. `pbpaste` saves whatever is on the clipboard at that moment.
+2. Paste the whole of [`deploy/setup-caddy.sh`](../deploy/setup-caddy.sh), wrapped as `bash <<'SETUP'` … `SETUP` so an error can't end your SSH session. Or copy the file to the box and run `bash setup-caddy.sh`.
+   - It backs up the Caddyfile, writes `/etc/caddy/factcheck.caddy`, adds the `import` line once, and validates.
+   - **If Caddy rejects the change, it undoes it and restarts nothing.**
+   - Otherwise it restarts Caddy, and undoes the change if Caddy doesn't come back.
+   - Finally it checks that the address answers `401` and shows the access key.
+3. Save the access key in your password manager, type `exit`, and enter the key in the extension's Settings with the address `https://factcheck.ai-bangla-techno-song.isomux.app`.
 
-   If it asks "Are you sure you want to continue connecting?", type `yes`.
-3. Paste this whole block in one go and press Enter. It creates the Fact Check file:
-   ```sh
-   cat > /etc/caddy/factcheck.caddy <<'CADDY'
-   factcheck.ai-bangla-techno-song.isomux.app {
-   	tls /etc/isomux/tls/cert.pem /etc/isomux/tls/key.pem
-   	reverse_proxy 127.0.0.1:APP_PORT {
-   		# The server counts wrong keys per address (#41): send it the real client address, never a client-supplied one.
-   		header_up X-Forwarded-For {remote_host}
-   	}
-   }
-   
-   # HTTPS only: refuse plain HTTP instead of redirecting, so clients notice at once.
-   http://factcheck.ai-bangla-techno-song.isomux.app {
-   	respond "HTTPS only" 403
-   }
-   CADDY
-   ```
-4. Paste this. It adds one line to Caddy's main file (and does nothing if the line is already there):
-   ```sh
-   grep -qxF 'import /etc/caddy/factcheck.caddy' /etc/caddy/Caddyfile || echo 'import /etc/caddy/factcheck.caddy' >> /etc/caddy/Caddyfile
-   ```
-5. Check it. The last line should say **Valid configuration**. If it doesn't, stop here and send the output to SWE One:
-   ```sh
-   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-   ```
-6. Restart Caddy. It should print **active**:
-   ```sh
-   systemctl restart caddy && systemctl is-active caddy
-   ```
-7. See it work. It should print a line containing **unauthorized**, which means the server answered and wants the access key:
-   ```sh
-   curl -s https://factcheck.ai-bangla-techno-song.isomux.app/health
-   ```
-8. Type `exit` to disconnect.
+**To undo:** connect as in step 1, then run `cp /root/Caddyfile.before-factcheck /etc/caddy/Caddyfile && rm /etc/caddy/factcheck.caddy && systemctl restart caddy`.
 
-**To undo:** connect as in step 2, then run `sed -i '\#^import /etc/caddy/factcheck.caddy$#d' /etc/caddy/Caddyfile && rm /etc/caddy/factcheck.caddy && systemctl restart caddy`.
+## Certificate renewal
+
+Isomux renews the box's wildcard certificate with its own `isomux-certificate-renew` timer, into `/etc/isomux/tls/`. Both the office blocks and ours load those same files in the same Caddy process, so whatever makes Caddy pick up the renewed certificate for the office covers `factcheck.…` too. The certificate in use on 2026-11-28 is valid until 2027-02-07.
