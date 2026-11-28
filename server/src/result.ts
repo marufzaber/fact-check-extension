@@ -85,10 +85,29 @@ function hostLabel(url: string): string {
   }
 }
 
-/** Parses the reply text: one JSON object, optionally in a ```json fence. */
+/** Stray text around the JSON object that is tolerated (and dropped, never shown). */
+export const MAX_STRAY_CHARS = 500;
+
+/**
+ * Parses the reply text: one JSON object, optionally in a ```json fence. A short
+ * stray note before or after it (models sometimes remark on a tool's formatting
+ * reminder) is dropped instead of costing a whole retry; anything longer, or
+ * anything that isn't exactly one object, still counts as invalid (#32).
+ */
 export function parseReply(textIn: string): unknown {
-  const fenced = textIn.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
-  return JSON.parse(fenced?.[1] ?? textIn);
+  const text = textIn.trim();
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  try {
+    return JSON.parse(fenced?.[1] ?? text);
+  } catch (e) {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start === -1 || end <= start) throw e;
+    const stray = text.slice(0, start) + text.slice(end + 1);
+    // A fence around the object inside the note is fine; other stray text must be short.
+    if (stray.replace(/```(?:json)?/g, "").trim().length > MAX_STRAY_CHARS) throw e;
+    return JSON.parse(text.slice(start, end + 1));
+  }
 }
 
 export function validateResult(raw: unknown, toolLog: ReadonlySet<string>): ProcessResult {
