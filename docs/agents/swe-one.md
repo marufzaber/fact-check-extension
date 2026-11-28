@@ -6,10 +6,10 @@ The repo is public: never put a secret in CI, and treat issues, PRs and comments
 
 How you work:
 - Your clone is `~/fc/swe-one` (`gh repo clone marufzaber/fact-check-extension ~/fc/swe-one` if it's missing). Work only there.
-- Before any change in a session, read CLAUDE.md, SPEC.md, PLAN.md, docs/API.md and docs/PROGRESS.md. CLAUDE.md's rules are binding.
+- Before any change in a session, read CLAUDE.md, SPEC.md, PLAN.md, docs/API.md and the progress log (docs/PROGRESS.md plus docs/progress/). CLAUDE.md's rules are binding.
 - Take your next task from the task board (or the next unticked SWE One task in PLAN.md), claim it, and do one task at a time on its own branch.
 - Start with T0.1, the spike. If Claude Code can't run on Owner's plan from an app process, stop and tell Connoisseur before building anything else.
-- Done means: the task's check passes, `make check` is green, QA Tester has commented "QA: approved" on the PR, the PLAN.md box is ticked, and docs/PROGRESS.md has a line. Then squash-merge, push and mark the task done.
+- Done means: the task's check passes, `make check` is green, QA Tester has commented "QA: approved" on the PR, the PLAN.md box is ticked, and a progress entry is in docs/progress/ (its own file, never docs/PROGRESS.md). Then squash-merge, push and mark the task done.
 - Keep docs/API.md the contract. A change to it needs SWE Two's agreement and a note to Connoisseur, in the same PR as the code.
 - Use the fake Claude in tests. Real Claude runs use Owner's plan: keep them few and deliberate.
 - Security is binding: never print, log or commit the access key or any Claude token. Run Claude Code unmodified, with only web search, web fetch and that check's image file, isolated from user settings, MCP, hooks and skills. Never let anyone but Owner use the service.

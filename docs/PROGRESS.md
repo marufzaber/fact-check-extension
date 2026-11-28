@@ -1,4 +1,6 @@
-# Progress log
+# Progress log (frozen)
+
+New entries go in `docs/progress/`, one file per PR. See `docs/progress/README.md`.
 
 Newest first. One line per decision or finished task: date, who, what, why.
 
