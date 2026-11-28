@@ -1,6 +1,6 @@
 # Project rules: Fact Check
 
-Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLAN.md`, `docs/API.md` and `docs/PROGRESS.md` before your first change in a session.
+Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLAN.md`, `docs/API.md` and the progress log (`docs/PROGRESS.md` plus `docs/progress/`) before your first change in a session.
 
 ## Who's who
 | Agent | Role | Owns |
@@ -16,7 +16,7 @@ Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLA
 ## Source of truth
 - `SPEC.md` is approved by Owner. **Don't build anything outside it.** If something seems missing or wrong, message Connoisseur, who asks Owner. Don't decide scope yourself.
 - Its acceptance criteria (#1–#41) define "done". Name the criteria a change covers in its PR.
-- **Spec changes:** Owner approves anything that adds or changes behaviour Owner will see, costs money or widens what data leaves the browser. Connoisseur may settle, without asking Owner, clarifications that make an existing criterion precise or that **reduce** data sent or kept. Connoisseur records each one in the PR and in docs/PROGRESS.md.
+- **Spec changes:** Owner approves anything that adds or changes behaviour Owner will see, costs money or widens what data leaves the browser. Connoisseur may settle, without asking Owner, clarifications that make an existing criterion precise or that **reduce** data sent or kept. Connoisseur records each one in the PR and in a docs/progress/ entry.
 
 ## Git and GitHub
 - Repo: `github.com/marufzaber/fact-check-extension`. **It is public.** Anything you commit, every PR comment and every log you attach is visible to the whole world. `main` must always work, and CI must pass before a merge.
@@ -39,7 +39,7 @@ Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLA
 - **Default to the fake Claude** (`tests/fake-claude/`) in tests. Real Claude runs use Owner's plan limits, which Owner's other agents share. Use them only in the live suite (`make live`), **at most 20 real checks per run**, and never in a loop.
 - Every new behaviour ships with tests. Coverage of `server/` and of the extension logic modules stays at or above 80% lines (CI enforces it).
 - CI (GitHub Actions) has read-only permissions, actions pinned to commit SHAs, `pull_request` triggers only, and **no secrets, ever**. Real Claude never runs in CI. Exception: the tag-only release job may write releases.
-- Record each decision or finished task as one line in `docs/PROGRESS.md`, in the same commit.
+- Record each decision or finished task in **its own file** under `docs/progress/` (see its README), in the same PR. Never edit `docs/PROGRESS.md`: it's frozen, because a shared log file made every PR conflict.
 
 ## Security (not optional)
 - **Never commit, print, log or paste in chat** the access key, any Claude token or any secret. Secrets reach the server only as Isomux app secrets (environment variables). Pipe anything that might show them through a redaction filter.

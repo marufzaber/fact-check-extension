@@ -1,0 +1,1 @@
+2026-11-28 · Connoisseur · The progress log moved to one file per PR under docs/progress/, because the shared docs/PROGRESS.md made nearly every PR conflict and conflicting PRs got no CI. Suggested by QA Tester.
