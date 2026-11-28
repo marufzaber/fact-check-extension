@@ -125,3 +125,26 @@ test("a sign-out a check ran into sticks, even if auth status still says logged 
     await app.stop();
   }
 });
+
+test("a 5 MB image check over a real socket is accepted and parsed quickly (SWE Two's CI freeze report)", async () => {
+  const app = await start(env(), { claudeExtraEnv: { FAKE_CLAUDE_FIXTURE: "slow", FAKE_CLAUDE_STEP_MS: "0" } });
+  try {
+    const bytes = new Uint8Array(5 * 1024 * 1024);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (let i = 8; i < bytes.length; i++) bytes[i] = (i * 31) & 255;
+    const body = JSON.stringify({ kind: "image", image: { mediaType: "image/png", dataBase64: Buffer.from(bytes).toString("base64") }, ...ctx });
+    const t0 = performance.now();
+    const res = await fetch(`http://127.0.0.1:${app.server.port}/checks`, {
+      method: "POST",
+      headers: { ...auth(), "content-type": "application/json" },
+      body,
+    });
+    const ms = performance.now() - t0;
+    console.log(`5 MB image POST: ${res.status} in ${ms.toFixed(0)} ms (body ${(body.length / 1e6).toFixed(1)} MB)`);
+    expect(res.status).toBe(202);
+    const { checkId } = (await res.json()) as { checkId: string };
+    await fetch(`http://127.0.0.1:${app.server.port}/checks/${checkId}/cancel`, { method: "POST", headers: auth() });
+  } finally {
+    await app.stop();
+  }
+}, 20000);
