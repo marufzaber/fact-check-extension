@@ -27,7 +27,8 @@ RESTART_URL=${FC_RESTART_URL:-http://localhost:4000/api/apps/$APP/restart}
 HEALTH_URL=${FC_HEALTH_URL:-http://127.0.0.1:21000/health}
 KEY_FILE=${FC_KEY_FILE:-$HOME/.isomux/apps/data/fact-check/access-key}
 PUBLIC_URL=${FC_PUBLIC_URL:-https://factcheck.ai-bangla-techno-song.isomux.app/health}
-HEALTH_TRIES=${FC_HEALTH_TRIES:-30}          # one try per second
+HEALTH_TRIES=${FC_HEALTH_TRIES:-30}
+HEALTH_SLEEP=${FC_HEALTH_SLEEP:-1}           # seconds between tries (tests use less)
 REQUIRED_CHECKS=${FC_REQUIRED_CHECKS:-3}
 
 log() { echo "deploy: $*"; }
@@ -51,7 +52,7 @@ healthy() {
   for _ in $(seq 1 "$HEALTH_TRIES"); do
     out=$(printf 'Authorization: Bearer %s\n' "$key" | curl -s -m 5 -H @- "$HEALTH_URL" || true)
     if [ "$out" = '{"ok":true,"claude":"ready"}' ]; then return 0; fi
-    sleep 1
+    sleep "$HEALTH_SLEEP"
   done
   log "health check failed; last answer: ${out:-<none>}"
   return 1
