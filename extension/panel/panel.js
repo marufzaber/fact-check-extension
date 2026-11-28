@@ -12,6 +12,8 @@ import { renderChecking, renderMessage, renderResult } from "./render.js";
 const cardsEl = document.getElementById("cards");
 const emptyEl = document.getElementById("empty");
 const running = new Set(); // AbortControllers of running checks
+let inFlight = 0; // checks sent to the server and not finished
+const MAX_RUNNING = 3; // SPEC #33, also enforced by the server
 
 document.getElementById("open-settings").addEventListener("click", openSettings);
 
@@ -49,7 +51,9 @@ async function start(check, settings) {
     const req = await buildCheckRequest(check);
     if (ctrl.signal.aborted) return renderMessage(el, card, { state: "cancelled", message: MESSAGES.cancelled });
     if (!req.ok) return renderMessage(el, card, { state: "error", message: req.message }); // nothing sent (#4–#6)
+    if (inFlight >= MAX_RUNNING) return renderMessage(el, card, { state: "error", message: MESSAGES.tooManyRunning }); // #33: starts nothing
 
+    inFlight += 1;
     const out = await runCheck({
       settings,
       body: req.body,
@@ -58,10 +62,11 @@ async function start(check, settings) {
         const s = stepEl();
         if (s) s.textContent = progressText(p); // #7
       },
+    }).finally(() => {
+      inFlight -= 1;
     });
     if (out.state === "done") renderResult(el, card, out.view);
-    else if (out.state === "cancelled") renderMessage(el, card, { state: "cancelled", message: MESSAGES.cancelled });
-    else renderMessage(el, card, { state: "error", message: out.message });
+    else renderMessage(el, card, { state: out.state, message: out.message, settingsLink: out.settingsLink, onSettings: openSettings });
   } finally {
     running.delete(ctrl);
   }

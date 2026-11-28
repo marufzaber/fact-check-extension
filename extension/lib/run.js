@@ -3,26 +3,22 @@
 // closing the panel drops the stream and the server cancels the check (#22).
 
 import { cancelCheck, startCheck, streamCheck } from "./api.js";
+import { errorView } from "./errors.js";
 import { MESSAGES } from "./messages.js";
 import { resultView } from "./view.js";
-
-/** The message for a server error. T2.4 gives each code its SPEC wording. */
-export function errorMessage(_error) {
-  return MESSAGES.somethingWrong;
-}
 
 /**
  * @param {{settings: object, body: object, signal: AbortSignal,
  *          onProgress?: (p: object) => void, api?: object}} args
- * @returns {Promise<{state: "done", view: object} | {state: "error", message: string} | {state: "cancelled"}>}
+ * @returns {Promise<{state: "done", view: object} | {state: "error", message: string, settingsLink?: boolean} | {state: "cancelled", message: string}>}
  */
-export async function runCheck({ settings, body, signal, onProgress, api = {} }) {
+export async function runCheck({ settings, body, signal, onProgress, api = {}, now, timeZone }) {
   const start = api.startCheck ?? startCheck;
   const stream = api.streamCheck ?? streamCheck;
   const cancel = api.cancelCheck ?? cancelCheck;
 
-  const cancelled = () => ({ state: "cancelled" });
-  const failed = (error) => (error.code === "cancelled" ? cancelled() : { state: "error", message: errorMessage(error) });
+  const cancelled = () => ({ state: "cancelled", message: MESSAGES.cancelled });
+  const failed = (error) => ({ state: "error", ...errorView(error, { body, now, timeZone }) });
 
   const started = await start(settings, body, { signal });
   if (signal.aborted) {
