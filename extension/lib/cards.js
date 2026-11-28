@@ -17,7 +17,7 @@ export function initialCard(check, settings) {
   if (!isConfigured(settings)) {
     return errorCard(base, MESSAGES.setupNeeded, { settingsLink: true });
   }
-  return { ...base, state: "checking", message: MESSAGES.checking, steps: [] };
+  return { ...base, state: "checking", message: MESSAGES.checking };
 }
 
 /** A card that ended with a message instead of a result. */

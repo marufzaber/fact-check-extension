@@ -1,42 +1,23 @@
-// Side panel. State lives only in this page, so closing the panel forgets every
-// card (SPEC #22).
+// Side panel. All state lives in this page: closing the panel forgets every card
+// and drops every event stream, so the server cancels running checks (#22).
 
-import { errorCard, initialCard } from "../lib/cards.js";
+import { initialCard } from "../lib/cards.js";
+import { MESSAGES } from "../lib/messages.js";
 import { buildCheckRequest } from "../lib/request.js";
+import { runCheck } from "../lib/run.js";
 import { loadSettings } from "../lib/settings.js";
+import { progressText } from "../lib/view.js";
+import { renderChecking, renderMessage, renderResult } from "./render.js";
 
 const cardsEl = document.getElementById("cards");
 const emptyEl = document.getElementById("empty");
+const running = new Set(); // AbortControllers of running checks
 
 document.getElementById("open-settings").addEventListener("click", openSettings);
 
 function openSettings(event) {
   event.preventDefault();
   chrome.runtime.openOptionsPage();
-}
-
-function render(card, el = document.createElement("article")) {
-  el.replaceChildren();
-  el.className = `card ${card.state}`;
-  el.dataset.cardId = card.id;
-
-  const preview = document.createElement("p");
-  preview.className = "preview";
-  preview.textContent = card.preview;
-
-  const status = document.createElement("p");
-  status.className = "status";
-  status.textContent = card.message;
-
-  el.append(preview, status);
-  if (card.settingsLink) {
-    const link = document.createElement("a");
-    link.href = "#";
-    link.textContent = "Open Settings";
-    link.addEventListener("click", openSettings);
-    el.append(link);
-  }
-  return el;
 }
 
 const windowId = chrome.windows.getCurrent().then((w) => w.id);
@@ -51,16 +32,45 @@ async function takePending() {
 
 async function start(check, settings) {
   const card = initialCard(check, settings);
-  const el = render(card);
-  cardsEl.prepend(el); // newest on top
-  if (card.state !== "checking") return;
-  const req = await buildCheckRequest(check);
-  if (!req.ok) {
-    render(errorCard(card, req.message), el); // nothing is sent (#4–#6)
+  const el = document.createElement("article");
+  el.dataset.cardId = card.id;
+  cardsEl.prepend(el); // newest on top (#20)
+  if (card.state !== "checking") {
+    renderMessage(el, card, { state: card.state, message: card.message, settingsLink: card.settingsLink, onSettings: openSettings });
     return;
   }
-  // T2.3 sends req.body to the server and streams the progress into this card.
+
+  const ctrl = new AbortController();
+  running.add(ctrl);
+  renderChecking(el, card, { step: "", onCancel: () => ctrl.abort(), cancelLabel: MESSAGES.cancel });
+  const stepEl = () => el.querySelector(".step");
+
+  try {
+    const req = await buildCheckRequest(check);
+    if (ctrl.signal.aborted) return renderMessage(el, card, { state: "cancelled", message: MESSAGES.cancelled });
+    if (!req.ok) return renderMessage(el, card, { state: "error", message: req.message }); // nothing sent (#4–#6)
+
+    const out = await runCheck({
+      settings,
+      body: req.body,
+      signal: ctrl.signal,
+      onProgress: (p) => {
+        const s = stepEl();
+        if (s) s.textContent = progressText(p); // #7
+      },
+    });
+    if (out.state === "done") renderResult(el, card, out.view);
+    else if (out.state === "cancelled") renderMessage(el, card, { state: "cancelled", message: MESSAGES.cancelled });
+    else renderMessage(el, card, { state: "error", message: out.message });
+  } finally {
+    running.delete(ctrl);
+  }
 }
+
+// Closing the panel: drop every stream now (the page going away does too).
+addEventListener("pagehide", () => {
+  for (const ctrl of running) ctrl.abort();
+});
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (sender.id !== chrome.runtime.id || msg?.type !== "checks-pending") return;

@@ -9,3 +9,19 @@ h1 { font-size: 16px; margin: 0 0 12px; }
 .card .status { font-weight: 600; margin: 0; }
 .card.error .status { color: #b3261e; }
 @media (prefers-color-scheme: dark) { .card.error .status { color: #f2b8b5; } }
+.card .step { color: GrayText; font-size: 12px; margin: 4px 0 8px; min-height: 1.2em; }
+.card .cancel { font: inherit; font-size: 12px; }
+.card.cancelled .status { color: GrayText; }
+.card .verdict { font-size: 18px; font-weight: 700; margin: 0; display: flex; gap: 6px; align-items: baseline; }
+.card .confidence { margin: 2px 0 6px; color: GrayText; }
+.card .explanation { margin: 0 0 8px; }
+.card .claims-line { font-size: 12px; font-weight: 600; margin: 0 0 4px; }
+.card h2.section { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: GrayText; margin: 10px 0 4px; }
+.card ol { margin: 0; padding-left: 18px; }
+.card .claim { margin-bottom: 6px; }
+.card .claim p { margin: 0; }
+.card .claim-head { font-weight: 600; display: flex; gap: 4px; flex-wrap: wrap; }
+.card .claim-head .confidence { font-weight: 400; color: GrayText; margin: 0; }
+.card .reason, .card .refs { color: GrayText; font-size: 12px; }
+.card .source { margin-bottom: 4px; overflow-wrap: anywhere; }
+.card .source-meta { display: block; color: GrayText; font-size: 12px; }

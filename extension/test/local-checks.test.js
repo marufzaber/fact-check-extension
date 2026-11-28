@@ -177,7 +177,7 @@ describe("buildCheckRequest", () => {
 });
 
 test("errorCard keeps the card's identity", () => {
-  expect(errorCard({ id: "a", kind: "text", preview: "p", state: "checking", steps: [] }, "m")).toEqual({
+  expect(errorCard({ id: "a", kind: "text", preview: "p", state: "checking" }, "m")).toEqual({
     id: "a",
     kind: "text",
     preview: "p",
