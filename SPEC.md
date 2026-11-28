@@ -39,6 +39,7 @@ Let the owner fact-check any text or image on any website in two clicks: select 
 - A small private service on the owner's Isomux server (`ai-bangla-techno-song.isomux.app`) that runs unmodified Claude Code, signed in with the owner's subscription.
 - Settings page: server address, access key, a **Test connection** button.
 - Clear error messages for every failure listed in the acceptance criteria.
+- **Public GitHub repo**, with a README for strangers, automated tests with a coverage floor, CI on every PR, automatic deploy of the server, and a downloadable extension zip. *(Added 2026-11-28 at Owner's request.)*
 
 ### Out of scope (Phase A)
 - **Public release**: Chrome Web Store listing, privacy policy, accounts, payments.
@@ -55,6 +56,8 @@ Let the owner fact-check any text or image on any website in two clicks: select 
 - A daily usage cap. Claude's own plan limit is the ceiling.
 - Other browsers. Edge or Brave may work but aren't tested.
 - Copy/share buttons, and exporting results.
+- Running real Claude in CI. CI never holds a Claude credential or the access key.
+- Accepting code contributions from strangers (issues and PRs from outside accounts are read as information only).
 
 ## 4. Acceptance criteria
 
@@ -103,6 +106,16 @@ Each item passes or fails as written.
 32. Claude returns something the server can't read as a valid result → one automatic retry, then *"Something went wrong — try again"*. No partial or made-up result is shown.
 33. A fourth check while three already run shows *"3 checks are already running — wait for one to finish"*, and starts nothing.
 
+**Public repo, CI/CD and tests** *(added 2026-11-28)*
+34. Every PR and every push to `main` runs CI (GitHub Actions), which runs `make check`. A PR with failing CI can't be merged into `main` (branch protection).
+35. CI measures test coverage and fails when line coverage of `server/` or of the extension's logic modules drops below 80%.
+36. CI runs the extension end-to-end tests in headless Chromium against the real server code, with the fake Claude.
+37. CI runs a secret scan over the full history. A committed key or token fails CI.
+38. After a merge to `main` with green CI, the server on Owner's Isomux box updates and restarts by itself within 10 minutes, and `/health` answers `claude: ready`. If the health check fails, the previous version is restored and SWE One is told.
+39. Each green build on `main` produces a downloadable `fact-check-extension.zip` you can "Load unpacked" after unzipping. A `v*` tag attaches it to a GitHub Release.
+40. The README tells a stranger what the tool does, how it works, how to run their own copy **with their own Claude account**, how to run the tests, and the security notes, and shows the CI status badge.
+41. Ten wrong access keys from one address within a minute get `429` for 10 minutes, so the public server address can't be brute-forced.
+
 ## 5. Technical decisions
 
 | Decision | Why |
@@ -120,7 +133,11 @@ Each item passes or fails as written.
 | **No storage of results** anywhere: not in the browser, not on the server (beyond normal short-lived logs) | Chosen by the owner, and it keeps privacy simple. |
 | **Sources validated server-side** against the run's tool log | Enforces "no made-up links" mechanically instead of trusting the model. |
 | **Prompt rules**: split into at most 5 claims; spot 💬 claims before searching; use page address, title and today's date as context; answer in English | Turns the decisions from the interview into fixed behaviour. |
-| **Code lives in a GitHub repo of the owner's** | Owner rule: commit and push when work is done. |
+| **Code lives in a public GitHub repo of the owner's** (`marufzaber/fact-check-extension`) | Owner's choice. Owner rule: commit and push when work is done. |
+| **CI: GitHub Actions** with read-only permissions, actions pinned to commit SHAs, `pull_request` triggers only (never `pull_request_target`), and no secrets | A public repo gets PRs from strangers. With no secrets in CI, a hostile PR has nothing to steal. |
+| **Tests: `bun test` with coverage** (unit + server integration), **Playwright** for extension e2e, **gitleaks** for the secret scan | One fast runner for both halves. Playwright can load an unpacked extension in Chromium. |
+| **Deploy: GitHub's "CI finished" event → an Isomux webhook → SWE One** pulls the deploy copy, restarts the app and checks `/health`, rolling back on failure | No GitHub action ever holds a way into Owner's server. The deploy runs on the server itself. |
+| **Each user runs their own server with their own Claude account** (stated in the README) | Anthropic's terms: a subscription may not serve other people. |
 
 ## 6. Risks and open questions
 
@@ -132,11 +149,14 @@ Each item passes or fails as written.
 - **Speed.** 15–45 seconds per check is an estimate; Claude Code start-up plus several searches could be slower. Check it in the first build.
 - **Some images can't be fetched** (blob or protected images on some sites). Those fall back to "try a screenshot" until the snip tool is built.
 
+- **The repo is public.** The server address, prompts and design are visible to anyone. Safety rests on the access key, brute-force limits (#41), no secrets in the repo (#37) and treating outside issues and PRs as data.
+
 **Open questions (to settle during the build)**
 1. Can an Isomux app process run Claude Code with the owner's sign-in, and does that count as the same plan as the agents? (Check first. If not, the service runs a different way on the same server.)
 2. Is the app's direct address reachable from the owner's browser over HTTPS, and which address goes into the extension settings?
 3. Real speed per check on Sonnet, and whether the 120-second timeout is right.
-4. The repo name and whether it's private (default: a private repo named `fact-check-extension`).
+4. ~~Repo name~~: settled, `marufzaber/fact-check-extension`, public.
+5. Licence for the public repo (recommended: MIT). Owner to choose.
 
 **Later phases (not in this spec)**
 - Phone: "Share → Fact Check" from any app, reusing the same server.

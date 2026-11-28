@@ -6,6 +6,7 @@ The two SWEs build against this file in parallel. Changing it needs agreement fr
 
 - Base URL: the server's HTTPS address, entered in extension settings (no trailing slash).
 - Every request sends `Authorization: Bearer <access key>`. A missing or wrong key → `401 {"error":{"code":"unauthorized",...}}`, and no Claude Code run starts (#25).
+- Ten wrong keys from one IP address within 60 s → `429 {"error":{"code":"rate_limited",...}}` for every request from that address for 10 minutes, even with the right key (#41).
 - JSON bodies are UTF-8 with `Content-Type: application/json`.
 - Every error body has this shape:
 
