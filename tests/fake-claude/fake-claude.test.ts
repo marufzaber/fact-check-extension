@@ -511,7 +511,7 @@ describe("command line, like the real claude", () => {
     expect(ok.code).toBe(0);
     expect(JSON.parse(ok.stdout).loggedIn).toBe(true);
     const out = await run(["auth", "status"], { env: { FAKE_CLAUDE_AUTH: "signed_out" } });
-    expect(out.code).toBe(1);
+    expect(out.code).toBe(0); // like the real one: the answer is in loggedIn, not the exit code
     expect(JSON.parse(out.stdout).loggedIn).toBe(false);
   });
 });

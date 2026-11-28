@@ -363,7 +363,7 @@ async function main() {
       : { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" };
     if (argv.includes("--text")) process.stdout.write(signedOut ? "Not logged in. Run claude auth login\n" : "Logged in with Claude subscription\n");
     else process.stdout.write(JSON.stringify(status, null, 2) + "\n");
-    process.exit(signedOut ? 1 : 0);
+    process.exit(0); // real Claude Code exits 0 either way (per SWE One);
   }
 
   const { opts, positionals } = parseArgs(argv);
