@@ -26,7 +26,7 @@ Chrome may show a "Disable developer mode extensions" notice now and then. Click
    - Or go to `chrome://extensions` → **Fact Check** → **Details** → **Extension options**.
 2. **Server address:** `https://factcheck.ai-bangla-techno-song.isomux.app`
 3. **Access key:** paste the key you saved in your password manager.
-4. Click **Save**. Chrome asks to **"Read and change all your data on all websites"**. That's Chrome's standard wording. The note under the Save button explains why: it's needed only to download an image you right-click, and the extension never reads pages. Click **Allow**.
+4. Click **Save**. Chrome asks to **"Read and change all your data on all websites"**. That's Chrome's standard wording. The note under the Save button explains why: it's needed only to download an image you right-click, and the extension never reads pages. Click **Allow**. The page shows **Saved**.
    - If you click **Deny**, the settings page shows *"Chrome needs your permission to reach this server"*. Click its **Allow** button (this one is for your server only). Text checks then work. Image checks work only on sites that allow the download.
 5. Click **Test connection**. You should see **Connected**.
 
@@ -63,6 +63,8 @@ You can start another check while one runs. Click **Cancel** on a card to stop i
 - Checks use your Claude plan, the same one as your Isomux agents. If you hit the limit, the panel tells you when it resets.
 
 ## 5. Ten-minute demo
+
+**First time?** Also run the [real-Chrome checklist](../tests/manual/owner-chrome.md) once. It takes 10 steps, tells you what you should see at each one, and covers the parts automated tests can't reach. Tell Connoisseur what you saw at any step that didn't match.
 
 Try these to see each kind of result. Paste the text into any page you can select from, such as a Google Doc or a note, or find a real post.
 
