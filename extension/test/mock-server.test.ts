@@ -129,6 +129,12 @@ describe("event stream", () => {
     expect(events[4]!.data.overall.verdict).toBe("correct");
   });
 
+  test("defaultScenario applies to checks without a marker", async () => {
+    start({ defaultScenario: "demo" });
+    const events = await readEvents(await startCheck("Just learned the Eiffel Tower is 330 m tall"));
+    expect(events.at(-1)!.data.claims).toHaveLength(3);
+  });
+
   test("multi: 5 claims of 8 found", async () => {
     start();
     const events = await readEvents(await startCheck("Many claims in one post [mock:multi]"));

@@ -1,5 +1,6 @@
 :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
-body { margin: 0; padding: 12px; }
+body { margin: 0; padding: 12px; font: inherit; }
+/* Chrome gives extension pages "body { font-size: 75% }" and its own font; use the :root font. */
 header { display: flex; align-items: baseline; justify-content: space-between; }
 h1 { font-size: 16px; margin: 0 0 12px; }
 #empty { color: GrayText; }

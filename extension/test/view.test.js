@@ -58,6 +58,13 @@ describe("resultView", () => {
     expect(r.view.claims[4].notCheckableType).toBe("opinion");
   });
 
+  test("the demo result (README screenshots) is valid: ⚠️ with ✅, ❌ and 💬 claims", () => {
+    const v = resultView(resultFor("demo")).view;
+    expect(v.overall.icon).toBe("⚠️");
+    expect(v.claims.map((c) => c.icon)).toEqual(["✅", "❌", "💬"]);
+    expect(v.sources.map((s) => new URL(s.href).hostname.endsWith(".example"))).toEqual([true, true]);
+  });
+
   test("not checkable shows its type", () => {
     expect(resultView(resultFor("not_checkable")).view.claims[0]).toMatchObject({ label: "Not checkable", notCheckableType: "personal claim" });
   });

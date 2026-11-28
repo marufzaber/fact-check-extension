@@ -1,4 +1,4 @@
-.PHONY: check install typecheck test coverage live e2e package
+.PHONY: check install typecheck test coverage live e2e package screenshots
 
 # Everything that doesn't call real Claude. CI runs this.
 check: install typecheck test coverage
@@ -38,3 +38,8 @@ e2e: install
 # dist/fact-check-extension.zip and its .sha256 (SPEC #39). Unzip, then "Load unpacked".
 package:
 	bun scripts/package-extension.ts
+
+# README screenshots in docs/images/ (mock server + real extension; not run in CI).
+screenshots: install
+	bunx playwright install chromium
+	bun scripts/screenshots.ts

@@ -24,6 +24,8 @@ export type MockOptions = {
   heartbeatMs?: number;
   forgetMs?: number;
   noStreamMs?: number;
+  /** Scenario for checks with no "[mock:<name>]" marker (default "success"). */
+  defaultScenario?: (typeof SCENARIOS)[number];
   maxRunning?: number;
 };
 
@@ -38,6 +40,7 @@ export const SCENARIOS = [
   "internal",
   "slow",
   "timeout",
+  "demo",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -80,10 +83,10 @@ function sse(event: string, data: Json): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function pickScenario(text: string): Scenario {
+function pickScenario(text: string, fallback: Scenario = "success"): Scenario {
   const m = /\[mock:([a-z_]+)\]/.exec(text);
   const name = m?.[1] as Scenario | undefined;
-  return name && (SCENARIOS as readonly string[]).includes(name) ? name : "success";
+  return name && (SCENARIOS as readonly string[]).includes(name) ? name : fallback;
 }
 
 function source(id: string, site: string, title: string, stance: string, publishedAt: string | null = null): Json {
@@ -98,6 +101,48 @@ function source(id: string, site: string, title: string, stance: string, publish
 }
 
 export function resultFor(scenario: Scenario): Json {
+  if (scenario === "demo") {
+    // For the README screenshots: a made-up post, example.com-style sources only.
+    return {
+      overall: {
+        verdict: "partly_correct",
+        confidence: "medium",
+        explanation:
+          "The height is right, but the tower was finished in 1889, not 1920. Whether it is the most beautiful building is a matter of taste.",
+      },
+      claimsFound: 3,
+      claims: [
+        {
+          summary: "The Eiffel Tower is about 330 m tall",
+          verdict: "correct",
+          confidence: "high",
+          reason: "Matches the height given by the tower's operator and encyclopedias.",
+          notCheckableType: null,
+          sourceIds: ["s1"],
+        },
+        {
+          summary: "The Eiffel Tower was finished in 1920",
+          verdict: "incorrect",
+          confidence: "high",
+          reason: "It was completed in March 1889, for the World's Fair.",
+          notCheckableType: null,
+          sourceIds: ["s2", "s1"],
+        },
+        {
+          summary: "It is the most beautiful building in the world",
+          verdict: "not_checkable",
+          confidence: "high",
+          reason: "A matter of opinion; no evidence could settle it.",
+          notCheckableType: "opinion",
+          sourceIds: [],
+        },
+      ],
+      sources: [
+        { id: "s1", url: "https://encyclopedia.example/eiffel-tower", siteName: "encyclopedia.example", title: "Eiffel Tower", publishedAt: "2025-03-14", stance: "supports" },
+        { id: "s2", url: "https://history-archive.example/paris/1889-worlds-fair", siteName: "history-archive.example", title: "Building the tower for the 1889 World's Fair", publishedAt: null, stance: "contradicts" },
+      ],
+    };
+  }
   if (scenario === "not_checkable") {
     return {
       overall: {
@@ -237,10 +282,11 @@ export function createMockServer(opts: MockOptions = {}) {
   }
 
   function run(check: Check) {
+    const demo = check.scenario === "demo";
     const steps: Json[] = [
       { step: "finding_claims", detail: "Finding claims" },
-      { step: "searching", detail: "Padma Bridge length" },
-      { step: "reading", detail: "en.wikipedia.org" },
+      { step: "searching", detail: demo ? "Eiffel Tower completion year" : "Padma Bridge length" },
+      { step: "reading", detail: demo ? "history-archive.example" : "en.wikipedia.org" },
       { step: "writing", detail: "Writing verdict" },
     ];
     const at = (n: number, fn: () => void) => check.timers.push(setTimeout(fn, n * stepMs));
@@ -378,7 +424,7 @@ export function createMockServer(opts: MockOptions = {}) {
         const id = `c_mock${(++seq).toString().padStart(4, "0")}`;
         const check: Check = {
           id,
-          scenario: pickScenario(body.kind === "text" ? body.text : body.pageTitle),
+          scenario: pickScenario(body.kind === "text" ? body.text : body.pageTitle, opts.defaultScenario),
           events: [],
           ended: false,
           endedWith: null,
