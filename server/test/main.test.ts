@@ -1,20 +1,35 @@
 import { expect, test } from "bun:test";
+import { start } from "../src/main.ts";
 
-// Smoke test: the entry point really starts and serves.
-test("main.ts starts a server that answers", async () => {
-  const port = 20000 + Math.floor(Math.random() * 20000);
+test("start() serves the app on the configured port", async () => {
+  const server = start({ PORT: "0" });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/nope`);
+    expect(res.status).toBe(404);
+  } finally {
+    await server.stop(true);
+  }
+});
+
+// Smoke test: the entry point really starts when run as a program.
+test("bun server/src/main.ts starts and logs its port", async () => {
   const proc = Bun.spawn(["bun", "server/src/main.ts"], {
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: "0" },
     stdout: "pipe",
     stderr: "pipe",
   });
   try {
-    let res: Response | undefined;
-    for (let i = 0; i < 50 && !res; i++) {
-      res = await fetch(`http://127.0.0.1:${port}/nope`).catch(() => undefined);
-      if (!res) await Bun.sleep(100);
+    const reader = proc.stdout.getReader();
+    let out = "";
+    while (!/port (\d+)/.test(out)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out += new TextDecoder().decode(value);
     }
-    expect(res?.status).toBe(404);
+    const port = out.match(/port (\d+)/)?.[1];
+    expect(port).toBeDefined();
+    const res = await fetch(`http://127.0.0.1:${port}/nope`);
+    expect(res.status).toBe(404);
   } finally {
     proc.kill();
     await proc.exited;
