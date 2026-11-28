@@ -10,7 +10,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* `make check` passes on a fresh clone.
 - [x] **T0.3 · QA Tester · Acceptance map.** `tests/ACCEPTANCE.md`: one row for each of #1–#41, giving the test type (unit / server-integration / extension-e2e / live / manual), the test file and its status.
   *Check:* all 41 rows present; Connoisseur has read it.
-- [ ] **T0.4 · QA Tester · Fake Claude.** `tests/fake-claude/claude`, a stand-in executable the server can run in place of the real `claude`. It replays a fixture chosen by an environment variable: success, multi-claim, not checkable, plan limit, signed out, invalid output, slow (hangs), and invented source.
+- [x] **T0.4 · QA Tester · Fake Claude.** `tests/fake-claude/claude`, a stand-in executable the server can run in place of the real `claude`. It replays a fixture chosen by an environment variable: success, multi-claim, not checkable, plan limit, signed out, invalid output, slow (hangs), and invented source.
   *Check:* each fixture runs and exits as described; documented in `tests/fake-claude/README.md`.
 
 - [ ] **T0.5 · SWE One · CI.** `.github/workflows/ci.yml`: on `pull_request` and pushes to `main`, runs `make check` (with coverage, an 80% floor on `server/` and the extension logic modules), the Playwright e2e tests (once they exist) and gitleaks over the full history. Read-only permissions, actions pinned to commit SHAs, no secrets. Branch protection on `main` requires CI to pass. Adds the CI badge to the README. #34 #35 #37.

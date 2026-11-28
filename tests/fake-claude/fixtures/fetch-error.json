@@ -1,0 +1,50 @@
+{
+  "description": "A fetch fails with HTTP 403; the model answers from search results only. The result cites only the search result, not the 403 page (#16).",
+  "steps": [
+    {
+      "search": "largest country by area",
+      "results": [
+        {
+          "title": "List of countries and dependencies by area - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_area"
+        }
+      ]
+    },
+    {
+      "fetch": "https://blocked.test/page",
+      "code": 403
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "correct",
+          "confidence": "high",
+          "explanation": "Russia is the largest country by area, at about 17.1 million square kilometres. Reference lists agree."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "Russia is the largest country by area",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "Reference lists put Russia first.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_area",
+            "siteName": "Wikipedia",
+            "title": "List of countries and dependencies by area",
+            "publishedAt": null,
+            "stance": "supports"
+          }
+        ]
+      }
+    }
+  ]
+}

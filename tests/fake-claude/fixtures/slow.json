@@ -1,0 +1,20 @@
+{
+  "description": "Starts, does one search, then hangs until killed: for the timeout (#23), cancel (#21), concurrency (#20, #33) and panel-close (#22) tests.",
+  "steps": [
+    {
+      "text": "Checking the claims."
+    },
+    {
+      "search": "slow claim",
+      "results": [
+        {
+          "title": "Slow page",
+          "url": "https://slow.test/page"
+        }
+      ]
+    },
+    {
+      "hang": true
+    }
+  ]
+}

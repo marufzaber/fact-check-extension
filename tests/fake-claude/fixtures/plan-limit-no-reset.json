@@ -1,0 +1,9 @@
+{
+  "description": "Claude plan limit reached, no reset time given (#30: \"try again later\"). Exits 1.",
+  "exitCode": 1,
+  "steps": [
+    {
+      "planLimit": {}
+    }
+  ]
+}

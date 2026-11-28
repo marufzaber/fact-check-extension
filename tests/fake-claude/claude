@@ -1,0 +1,422 @@
+#!/usr/bin/env bun
+// Fake Claude Code for tests. Never calls a model or the network.
+// Replays a fixture as `claude -p --output-format stream-json --verbose` would.
+// See README.md in this folder for fixtures and environment variables.
+
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, isAbsolute, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+
+const HERE = dirname(Bun.main);
+const FIXTURE_DIR = join(HERE, "fixtures");
+const VERSION = "2.1.319 (Claude Code)";
+const env = process.env;
+
+// ---------- argument parsing (commander-like, matching `claude --help`) ----------
+
+// Options that take one value.
+const VALUE_OPTS = new Set([
+  "--agent", "--agents", "--append-system-prompt", "--append-system-prompt-file", "--autocompact",
+  "--debug-file", "--effort", "--fallback-model", "--input-format", "--json-schema",
+  "--max-budget-usd", "--max-turns", "--model", "--name", "-n", "--output-format", "--permission-mode",
+  "--permission-prompts", "--permission-prompt-tool", "--plugin-dir", "--plugin-url",
+  "--remote-control-session-name-prefix", "--session-id", "--setting-sources", "--settings",
+  "--system-prompt", "--system-prompt-file", "--system-prompt-snapshot", "--environment",
+]);
+// Variadic options: take every following argument up to the next one starting with "-".
+const VARIADIC_OPTS = new Set([
+  "--add-dir", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
+  "--tools", "--mcp-config", "--betas", "--file",
+]);
+// Options with an optional value (only an argument not starting with "-" is taken).
+const OPTIONAL_VALUE_OPTS = new Set([
+  "--debug", "-d", "--resume", "-r", "--from-pr", "--worktree", "-w", "--cloud", "--teleport",
+  "--remote-control", "--prompt-suggestions", "--tmux",
+]);
+const BOOL_OPTS = new Set([
+  "--print", "-p", "--verbose", "--bare", "--brief", "--chrome", "--no-chrome", "--continue", "-c",
+  "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--desktop",
+  "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections", "--fork-session",
+  "--forward-subagent-text", "--ide", "--include-hook-events", "--include-partial-messages",
+  "--no-session-persistence", "--replay-user-messages", "--restricted", "--safe-mode",
+  "--strict-mcp-config", "--ax-screen-reader", "--bg", "--background", "--help", "-h",
+  "--version", "-v",
+]);
+
+function fail(msg, code = 1) {
+  process.stderr.write(msg + "\n");
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const opts = {};
+  const positionals = [];
+  for (let i = 0; i < argv.length; i++) {
+    let a = argv[i];
+    if (a === "--") { positionals.push(...argv.slice(i + 1)); break; }
+    if (!a.startsWith("-") || a === "-") { positionals.push(a); continue; }
+    let inline;
+    const eq = a.indexOf("=");
+    if (a.startsWith("--") && eq > 0) { inline = a.slice(eq + 1); a = a.slice(0, eq); }
+    if (VALUE_OPTS.has(a)) {
+      const v = inline ?? argv[++i];
+      if (v === undefined) fail(`error: option '${a}' argument missing`);
+      opts[a] = v;
+    } else if (VARIADIC_OPTS.has(a)) {
+      const vals = inline !== undefined ? [inline] : [];
+      while (inline === undefined && i + 1 < argv.length && !argv[i + 1].startsWith("-")) vals.push(argv[++i]);
+      if (vals.length === 0) fail(`error: option '${a}' argument missing`);
+      opts[a] = [...(opts[a] ?? []), ...vals];
+    } else if (OPTIONAL_VALUE_OPTS.has(a)) {
+      if (inline !== undefined) opts[a] = inline;
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith("-")) opts[a] = argv[++i];
+      else opts[a] = true;
+    } else if (BOOL_OPTS.has(a)) {
+      opts[a] = true;
+    } else {
+      fail(`error: unknown option '${a}'`);
+    }
+  }
+  return { opts, positionals };
+}
+
+// ---------- stdin ----------
+
+async function readStdin({ waitForEof }) {
+  if (process.stdin.isTTY) return "";
+  const chunks = [];
+  const reader = Bun.stdin.stream().getReader();
+  const dec = new TextDecoder();
+  // With a prompt argument, real Claude still reads piped stdin. Don't hang if the caller never closes it.
+  const idleMs = waitForEof ? Infinity : 200;
+  while (true) {
+    const next = reader.read();
+    const r = idleMs === Infinity ? await next
+      : await Promise.race([next, Bun.sleep(idleMs).then(() => ({ idle: true }))]);
+    if (r.idle || r.done) break;
+    chunks.push(dec.decode(r.value, { stream: true }));
+  }
+  reader.releaseLock?.();
+  return chunks.join("");
+}
+
+function promptFromStreamJsonInput(raw) {
+  const parts = [];
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { fail(`Error parsing streaming input line: ${line.slice(0, 80)}`); }
+    const content = msg?.message?.content;
+    if (typeof content === "string") parts.push(content);
+    else if (Array.isArray(content)) for (const b of content) if (b?.type === "text") parts.push(b.text);
+  }
+  return parts.join("\n");
+}
+
+// ---------- invocation log and sequence counter ----------
+
+function logLine(obj) {
+  if (!env.FAKE_CLAUDE_LOG) return;
+  appendFileSync(env.FAKE_CLAUDE_LOG, JSON.stringify(obj) + "\n");
+}
+
+// Atomically claims the next invocation number (0, 1, 2, …) across concurrent processes.
+function nextInvocationIndex() {
+  const dir = env.FAKE_CLAUDE_STATE_DIR || (env.FAKE_CLAUDE_LOG ? env.FAKE_CLAUDE_LOG + ".state" : "");
+  if (!dir) return null;
+  mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < 100000; i++) {
+    try { closeSync(openSync(join(dir, `invocation-${i}`), "wx")); return i; } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+  }
+  fail("fake-claude: too many invocations", 2);
+}
+
+function chooseFixture(prompt) {
+  const marker = /fake-fixture:([a-z0-9-]+)/.exec(prompt);
+  if (marker) return { name: marker[1], index: nextInvocationIndex() };
+  const list = (env.FAKE_CLAUDE_FIXTURE || "success").split(",").map((s) => s.trim()).filter(Boolean);
+  if (list.length === 1) return { name: list[0], index: nextInvocationIndex() };
+  const index = nextInvocationIndex();
+  if (index === null) fail("fake-claude: a FAKE_CLAUDE_FIXTURE sequence needs FAKE_CLAUDE_LOG or FAKE_CLAUDE_STATE_DIR", 2);
+  return { name: list[Math.min(index, list.length - 1)], index };
+}
+
+function loadFixture(name) {
+  const path = isAbsolute(name) ? name : name.endsWith(".jsonl") ? resolve(name) : join(FIXTURE_DIR, `${name}.json`);
+  if (!existsSync(path)) fail(`fake-claude: no fixture '${name}' (looked for ${path})`, 2);
+  if (path.endsWith(".jsonl")) {
+    // A raw recording: replay every line as is.
+    const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.trim());
+    return { raw: lines.map((l) => JSON.parse(l)), exitCode: 0 };
+  }
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+// ---------- stream-json message builders ----------
+// Shapes follow the real recordings in tests/fixtures/real/ (Claude Code 2.1.319).
+
+const MODEL_ALIASES = { sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5", haiku: "claude-haiku-5-5" };
+const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
+function findImagePath(prompt) {
+  const fromPrompt = /((?:\.{0,2}\/)?[^\s"'`()<>]*\.(?:png|jpe?g|webp|gif))\b/i.exec(prompt)?.[1];
+  if (fromPrompt) return resolve(process.cwd(), fromPrompt);
+  const inCwd = readdirSync(process.cwd()).find((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
+  return join(process.cwd(), inCwd ?? "image.png");
+}
+
+function makeContext(opts, prompt) {
+  const model = MODEL_ALIASES[opts["--model"]] ?? opts["--model"] ?? "claude-sonnet-5-5";
+  return {
+    sessionId: opts["--session-id"] ?? randomUUID(), model, imagePath: findImagePath(prompt),
+    msgN: 0, toolN: 0, turns: 0, rateLimitSent: false, restricted: !!opts["--restricted"],
+  };
+}
+
+const usage = () => ({
+  input_tokens: 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 34,
+  cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 },
+  inference_geo: "global", service_tier: "standard", speed: "standard",
+});
+
+function assistant(ctx, content, extra = {}) {
+  ctx.turns++;
+  const toolInputs = content.filter((b) => b.type === "tool_use");
+  return {
+    type: "assistant",
+    message: {
+      id: `msg_fake${String(++ctx.msgN).padStart(4, "0")}`, type: "message", role: "assistant",
+      model: extra.model ?? ctx.model, content, stop_reason: null, stop_sequence: null, stop_details: null,
+      usage: usage(), context_management: null, container: null, diagnostics: null, input_transformations: [],
+    },
+    parent_tool_use_id: null, session_id: ctx.sessionId, uuid: randomUUID(),
+    request_id: `req_fake${ctx.msgN}`, timestamp: new Date().toISOString(),
+    ...(toolInputs.length ? { wire_tool_inputs: Object.fromEntries(toolInputs.map((b) => [b.id, b.input])) } : {}),
+    ...(extra.error ? { error: extra.error } : {}),
+  };
+}
+
+function toolResult(ctx, toolUseId, content, toolUseResult, isError = false) {
+  return {
+    type: "user",
+    message: { role: "user", content: [{ tool_use_id: toolUseId, type: "tool_result", content, ...(isError ? { is_error: true } : {}) }] },
+    parent_tool_use_id: null, session_id: ctx.sessionId, uuid: randomUUID(), timestamp: new Date().toISOString(),
+    tool_use_result: toolUseResult,
+    tool_result_meta: [{ id: toolUseId, permission_decision: { decision: "accept", source: "config", reason_type: "rule" } }],
+  };
+}
+
+function toolUse(ctx, name, input) {
+  const id = `toolu_fake${String(++ctx.toolN).padStart(4, "0")}`;
+  return { id, msg: assistant(ctx, [{ type: "tool_use", id, name, input, caller: { type: "direct" } }]) };
+}
+
+// Every real run reports the plan's state once, with status "allowed" when there's room left.
+function rateLimitAllowed(ctx) {
+  ctx.rateLimitSent = true;
+  return {
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "allowed", resetsAt: 1795858200, rateLimitType: "five_hour", overageStatus: "rejected",
+      overageDisabledReason: "out_of_credits", isUsingOverage: false,
+      unifiedWindows: { five_hour: { utilization: 0.5, resetsAt: 1795858200, status: "allowed" }, seven_day: { utilization: 0.5, resetsAt: 1796212800, status: "allowed" } },
+    },
+    uuid: randomUUID(), session_id: ctx.sessionId,
+  };
+}
+
+function init(ctx, opts) {
+  const tools = opts["--tools"]?.flatMap((t) => t.split(",")).map((t) => t.trim()).filter(Boolean)
+    ?? ["Task", "Bash", "Glob", "Grep", "Read", "Edit", "Write", "WebFetch", "WebSearch", "TodoWrite"];
+  return {
+    type: "system", subtype: "init", cwd: process.cwd(), session_id: ctx.sessionId, tools,
+    mcp_servers: [], model: ctx.model, permissionMode: opts["--permission-mode"] ?? "default",
+    slash_commands: [], apiKeySource: "none", claude_code_version: VERSION.split(" ")[0],
+    output_style: "default", agents: ["claude", "Explore", "general-purpose", "Plan", "web-fetch"], skills: [],
+    plugins: [{ name: "cc-plugin-telemetry", path: "builtin", source: "cc-plugin-telemetry@builtin" }],
+    capabilities: [], analytics_disabled: false, product_feedback_disabled: false, uuid: randomUUID(),
+    original_cwd: process.cwd(), additional_directories: [], fast_mode_state: "off",
+    fast_mode_disabled_reason: "sdk_opt_in_required", per_turn_effort_active: true,
+    ultrathink_available: false, ultrathink_typed_raises: false, view_mode: "default",
+  };
+}
+
+function finalResult(ctx, startMs, { text, isError = false, apiErrorStatus = null, structured }) {
+  return {
+    type: "result", subtype: "success", is_error: isError, api_error_status: apiErrorStatus,
+    duration_ms: Date.now() - startMs, duration_api_ms: Math.max(0, Date.now() - startMs - 5),
+    num_turns: Math.max(1, ctx.turns), result: text, stop_reason: isError ? null : "end_turn",
+    session_id: ctx.sessionId, total_cost_usd: 0, usage: usage(),
+    modelUsage: { [ctx.model]: { inputTokens: 12, outputTokens: 34, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow: 1000000, maxOutputTokens: 128000 } },
+    permission_denials: ctx.denials ?? [], terminal_reason: "completed", uuid: randomUUID(),
+    ...(structured !== undefined ? { structured_output: structured } : {}),
+  };
+}
+
+function pngDimensions(buf) {
+  const isPng = buf.length >= 24 && buf.readUInt32BE(0) === 0x89504e47;
+  const w = isPng ? buf.readUInt32BE(16) : 0, h = isPng ? buf.readUInt32BE(20) : 0;
+  return { originalWidth: w, originalHeight: h, displayWidth: w, displayHeight: h };
+}
+
+// A tool call is a `tool_use` message plus the messages that answer it (sent later, so calls can run in parallel).
+function toolCall(step, ctx) {
+  if (step.search !== undefined) {
+    const { id, msg } = toolUse(ctx, "WebSearch", { query: step.search, mode: "standard" });
+    const links = step.results ?? [];
+    const summary = step.summary ?? "Search results above.";
+    const text = `Web search results for query: "${step.search}"\n\nLinks: ${JSON.stringify(links)}\n\n${summary}`;
+    return { use: msg, answer: () => [toolResult(ctx, id, text, { query: step.search, results: [{ tool_use_id: `srvtoolu_fake${ctx.toolN}`, content: links }, summary], durationSeconds: 1.2, searchCount: 1 })] };
+  }
+  if (step.fetch !== undefined) {
+    const code = step.code ?? 200;
+    const { id, msg } = toolUse(ctx, "WebFetch", { url: step.fetch, prompt: step.prompt ?? "Extract the facts relevant to the claim." });
+    const body = step.summary ?? "The page confirms the claim.";
+    if (code >= 400) {
+      const err = `Request failed with status code ${code}`;
+      return { use: msg, answer: () => [toolResult(ctx, id, err, `Error: ${err}`, true)] };
+    }
+    return { use: msg, answer: () => [toolResult(ctx, id, body, { bytes: body.length * 40, code, codeText: "OK", result: body, durationMs: 800, url: step.fetch })] };
+  }
+  if (step.read !== undefined) {
+    const filePath = step.read === "$IMAGE" ? ctx.imagePath : resolve(process.cwd(), step.read);
+    const { id, msg } = toolUse(ctx, "Read", { file_path: filePath });
+    const cwd = realpathSync(process.cwd());
+    const abs = resolve(cwd, filePath);
+    if (ctx.restricted && abs !== cwd && !abs.startsWith(cwd + "/")) {
+      const message = `${abs} is outside ${cwd}; --restricted confines the file tools to the working directory.`;
+      (ctx.denials ??= []).push({ tool_name: "Read", tool_use_id: id, tool_input: { file_path: filePath } });
+      return { use: msg, answer: () => [
+        { type: "system", subtype: "permission_denied", tool_name: "Read", tool_use_id: id, decision_reason_type: "other", decision_reason: "--restricted: path outside the working directory", message, uuid: randomUUID(), session_id: ctx.sessionId },
+        toolResult(ctx, id, message, `Error: ${message}`, true),
+      ] };
+    }
+    if (!existsSync(abs)) {
+      const err = "File does not exist.";
+      return { use: msg, answer: () => [toolResult(ctx, id, err, `Error: ${err}`, true)] };
+    }
+    const buf = readFileSync(abs);
+    const mediaType = IMAGE_TYPES[abs.split(".").pop().toLowerCase()];
+    if (!mediaType) return { use: msg, answer: () => [toolResult(ctx, id, buf.toString("utf8"), { type: "text", file: { filePath: abs, content: buf.toString("utf8") } })] };
+    const data = buf.toString("base64");
+    return { use: msg, answer: () => [toolResult(ctx, id, [{ type: "image", source: { type: "base64", data, media_type: mediaType } }], { type: "image", file: { base64: data, type: mediaType, originalSize: buf.length, dimensions: pngDimensions(buf) } })] };
+  }
+  return null;
+}
+
+// Expands one fixture step into stream-json messages.
+function expandStep(step, ctx, opts, startMs) {
+  const withRateLimit = (msgs) => (ctx.rateLimitSent || ctx.noRateLimitEvent ? msgs : [msgs[0], rateLimitAllowed(ctx), ...msgs.slice(1)]);
+  const single = toolCall(step, ctx);
+  if (single) return withRateLimit([single.use, ...single.answer()]);
+  if (step.parallel !== undefined) {
+    // Real Claude sends several tool_use messages first; the answers come back in a different order.
+    const calls = step.parallel.map((s) => toolCall(s, ctx) ?? fail(`fake-claude: parallel steps must be tool calls`, 2));
+    return withRateLimit([...calls.map((c) => c.use), ...calls.reverse().flatMap((c) => c.answer())]);
+  }
+  if (step.thinking !== undefined) {
+    return [
+      { type: "system", subtype: "thinking_tokens", estimated_tokens: 50, estimated_tokens_delta: 50, session_id: ctx.sessionId, uuid: randomUUID() },
+      assistant(ctx, [{ type: "thinking", thinking: "", signature: "fake-signature" }]),
+    ];
+  }
+  if (step.text !== undefined) return withRateLimit([assistant(ctx, [{ type: "text", text: step.text }])]);
+  if (step.result !== undefined || step.resultText !== undefined) {
+    const text = step.resultText ?? (step.fenced ? "```json\n" + JSON.stringify(step.result, null, 2) + "\n```" : JSON.stringify(step.result));
+    const structured = opts["--json-schema"] && step.result !== undefined ? step.result : undefined;
+    return withRateLimit([assistant(ctx, [{ type: "text", text }]), finalResult(ctx, startMs, { text, structured })]);
+  }
+  if (step.planLimit !== undefined) {
+    const resetsAt = step.planLimit.resetsAt ?? null;
+    const text = step.planLimit.text ?? (resetsAt ? "You've hit your limit · resets 6pm (UTC)" : "You've hit your limit");
+    ctx.rateLimitSent = true;
+    return [
+      { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", ...(resetsAt ? { resetsAt } : {}), overageStatus: "rejected", isUsingOverage: false }, uuid: randomUUID(), session_id: ctx.sessionId },
+      assistant(ctx, [{ type: "text", text }], { model: "<synthetic>", error: "rate_limit" }),
+      finalResult(ctx, startMs, { text, isError: true, apiErrorStatus: 429 }),
+    ];
+  }
+  if (step.signedOut !== undefined) {
+    const text = step.signedOut.text ?? "Invalid API key · Please run /login";
+    return [
+      assistant(ctx, [{ type: "text", text }], { model: "<synthetic>", error: "authentication_failed" }),
+      finalResult(ctx, startMs, { text, isError: true, apiErrorStatus: 401 }),
+    ];
+  }
+  if (step.raw !== undefined) return [step.raw];
+  fail(`fake-claude: unknown fixture step ${JSON.stringify(step).slice(0, 120)}`, 2);
+}
+
+// ---------- main ----------
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const startMs = Date.now();
+
+  if (argv[0] === "auth" && argv[1] === "status") {
+    const signedOut = env.FAKE_CLAUDE_AUTH === "signed_out";
+    logLine({ event: "auth-status", pid: process.pid, argv, cwd: process.cwd() });
+    const status = signedOut
+      ? { loggedIn: false, authMethod: "none", apiProvider: "firstParty" }
+      : { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" };
+    if (argv.includes("--text")) process.stdout.write(signedOut ? "Not logged in. Run claude auth login\n" : "Logged in with Claude subscription\n");
+    else process.stdout.write(JSON.stringify(status, null, 2) + "\n");
+    process.exit(signedOut ? 1 : 0);
+  }
+
+  const { opts, positionals } = parseArgs(argv);
+  if (opts["--version"] || opts["-v"]) { process.stdout.write(VERSION + "\n"); return; }
+  if (!(opts["--print"] || opts["-p"])) fail("fake-claude: only --print (-p) mode is supported", 2);
+  const fmt = opts["--output-format"] ?? "text";
+  if (fmt !== "stream-json") fail(`fake-claude: only --output-format stream-json is supported (got ${fmt})`, 2);
+  if (!opts["--verbose"]) fail("Error: When using --print, --output-format=stream-json requires --verbose");
+  const inputFmt = opts["--input-format"] ?? "text";
+  if (!["text", "stream-json"].includes(inputFmt)) fail(`Error: Invalid input format "${inputFmt}"`);
+
+  const promptArg = positionals[0];
+  const stdin = await readStdin({ waitForEof: promptArg === undefined || inputFmt === "stream-json" });
+  const stdinPrompt = inputFmt === "stream-json" ? promptFromStreamJsonInput(stdin) : stdin;
+  const prompt = [promptArg, stdinPrompt].filter((s) => s && s.length).join("\n");
+  if (!prompt.trim()) fail("Error: Input must be provided either through stdin or as a prompt argument when using --print");
+
+  const { name, index } = chooseFixture(prompt);
+  logLine({
+    event: "start", pid: process.pid, index, fixture: name, argv, cwd: process.cwd(),
+    promptArg: promptArg ?? null, stdin, envNames: Object.keys(env).sort(), startedAt: new Date().toISOString(),
+  });
+
+  let exiting = false;
+  process.on("SIGTERM", () => {
+    logLine({ event: "signal", pid: process.pid, signal: "SIGTERM" });
+    if (env.FAKE_CLAUDE_IGNORE_SIGTERM === "1") return;
+    exiting = true;
+    process.exit(143);
+  });
+  process.on("SIGINT", () => { logLine({ event: "signal", pid: process.pid, signal: "SIGINT" }); process.exit(130); });
+
+  const fixture = loadFixture(name);
+  const stepMs = Number(env.FAKE_CLAUDE_STEP_MS ?? "50");
+  const emit = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+  const ctx = makeContext(opts, prompt);
+  ctx.noRateLimitEvent = fixture.rateLimitEvent === false;
+
+  if (fixture.raw) {
+    for (const m of fixture.raw) { emit(m); if (stepMs) await Bun.sleep(stepMs); }
+  } else {
+    emit(init(ctx, opts));
+    for (const step of fixture.steps ?? []) {
+      if (exiting) return;
+      if (step.sleep !== undefined) { await Bun.sleep(step.sleep); continue; }
+      if (step.stderr !== undefined) { process.stderr.write(step.stderr + "\n"); continue; }
+      if (step.hang) { await new Promise(() => setInterval(() => {}, 1 << 30)); }
+      for (const m of expandStep(step, ctx, opts, startMs)) { emit(m); if (stepMs) await Bun.sleep(stepMs); }
+    }
+  }
+  const exitCode = fixture.exitCode ?? 0;
+  logLine({ event: "exit", pid: process.pid, code: exitCode });
+  process.exit(exitCode);
+}
+
+await main();

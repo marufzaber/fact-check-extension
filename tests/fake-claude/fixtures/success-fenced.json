@@ -1,0 +1,70 @@
+{
+  "description": "Same as success, but the model wraps its JSON in a ```json fence, as models often do.",
+  "steps": [
+    {
+      "text": "I'll identify the claims and check them."
+    },
+    {
+      "thinking": true
+    },
+    {
+      "search": "largest country by area",
+      "results": [
+        {
+          "title": "List of countries and dependencies by area - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_area"
+        },
+        {
+          "title": "Russia | Britannica",
+          "url": "https://www.britannica.com/place/Russia"
+        }
+      ]
+    },
+    {
+      "fetch": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_area",
+      "summary": "Russia is listed first, at 17,098,246 km²."
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "correct",
+          "confidence": "high",
+          "explanation": "Russia is the largest country in the world by area, at about 17.1 million square kilometres. Both an encyclopaedia and a reference list agree. No reliable source disputes it."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "Russia is the largest country by area",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "Reference lists put Russia first at about 17.1 million km².",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_area",
+            "siteName": "Wikipedia",
+            "title": "List of countries and dependencies by area",
+            "publishedAt": null,
+            "stance": "supports"
+          },
+          {
+            "id": "s2",
+            "url": "https://www.britannica.com/place/Russia",
+            "siteName": "Britannica",
+            "title": "Russia",
+            "publishedAt": "2025-10-01",
+            "stance": "supports"
+          }
+        ]
+      },
+      "fenced": true
+    }
+  ]
+}

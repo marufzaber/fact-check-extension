@@ -1,0 +1,22 @@
+{
+  "description": "Valid JSON in the wrong shape: an unknown verdict label, missing confidence and reason (#9, #32).",
+  "steps": [
+    {
+      "result": {
+        "overall": {
+          "verdict": "true",
+          "explanation": "Yes."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "Something",
+            "verdict": "mostly_true",
+            "sourceIds": []
+          }
+        ],
+        "sources": []
+      }
+    }
+  ]
+}

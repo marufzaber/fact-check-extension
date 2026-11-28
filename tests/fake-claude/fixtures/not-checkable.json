@@ -1,0 +1,29 @@
+{
+  "description": "A personal claim (\"I ate rice this morning\"): no tool calls at all, 💬 personal (#12).",
+  "steps": [
+    {
+      "text": "This is a personal claim with no public record. No search is needed."
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "not_checkable",
+          "confidence": "high",
+          "explanation": "This is a personal statement about the author's own morning. No public evidence could confirm or refute it."
+        },
+        "claimsFound": 1,
+        "claims": [
+          {
+            "summary": "The author ate rice this morning",
+            "verdict": "not_checkable",
+            "confidence": "high",
+            "reason": "A personal claim with no public record.",
+            "notCheckableType": "personal",
+            "sourceIds": []
+          }
+        ],
+        "sources": []
+      }
+    }
+  ]
+}

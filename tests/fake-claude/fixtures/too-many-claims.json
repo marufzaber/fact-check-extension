@@ -1,0 +1,184 @@
+{
+  "description": "The model breaks the rules and returns 7 claims (claimsFound 7). API rule 1 allows at most 5 (open question Q4: truncate or retry). The 5 searches run in parallel, as in the real recording.",
+  "steps": [
+    {
+      "text": "I found 8 claims and will check the 5 most important."
+    },
+    {
+      "parallel": [
+        {
+          "search": "Dhaka capital",
+          "results": [
+            {
+              "title": "Dhaka - Wikipedia",
+              "url": "https://en.wikipedia.org/wiki/Dhaka"
+            }
+          ]
+        },
+        {
+          "search": "Padma Bridge length",
+          "results": [
+            {
+              "title": "Padma Bridge - Wikipedia",
+              "url": "https://en.wikipedia.org/wiki/Padma_Bridge"
+            }
+          ]
+        },
+        {
+          "search": "Bangladesh population",
+          "results": [
+            {
+              "title": "Bangladesh - Wikipedia",
+              "url": "https://en.wikipedia.org/wiki/Bangladesh"
+            }
+          ]
+        },
+        {
+          "search": "largest bay in the world",
+          "results": [
+            {
+              "title": "Bay of Bengal - Wikipedia",
+              "url": "https://en.wikipedia.org/wiki/Bay_of_Bengal"
+            }
+          ]
+        },
+        {
+          "search": "largest mangrove forest",
+          "results": [
+            {
+              "title": "Sundarbans - Wikipedia",
+              "url": "https://en.wikipedia.org/wiki/Sundarbans"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "thinking": true
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "partly_correct",
+          "confidence": "medium",
+          "explanation": "Four of the five checked claims are correct. The population figure is wrong: Bangladesh has about 170 million people, not 300 million. Three further claims were not checked."
+        },
+        "claimsFound": 7,
+        "claims": [
+          {
+            "summary": "Dhaka is the capital of Bangladesh",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "Official and reference sources name Dhaka as the capital.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1"
+            ]
+          },
+          {
+            "summary": "The Padma Bridge is 6.15 km long",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "The bridge's official length is 6.15 km.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s2"
+            ]
+          },
+          {
+            "summary": "Bangladesh has a population of 300 million",
+            "verdict": "incorrect",
+            "confidence": "high",
+            "reason": "Census figures put it near 170 million.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s3"
+            ]
+          },
+          {
+            "summary": "The Bay of Bengal is the largest bay in the world",
+            "verdict": "correct",
+            "confidence": "medium",
+            "reason": "Reference sources describe it as the largest bay.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s4"
+            ]
+          },
+          {
+            "summary": "The Sundarbans is the largest mangrove forest",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "It is the largest mangrove forest in the world.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s5"
+            ]
+          },
+          {
+            "summary": "Bangladesh became independent in 1971",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "Independence was declared in 1971.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1"
+            ]
+          },
+          {
+            "summary": "Bangla is the official language",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "The constitution names Bangla.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s3"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/Dhaka",
+            "siteName": "Wikipedia",
+            "title": "Dhaka",
+            "publishedAt": null,
+            "stance": "supports"
+          },
+          {
+            "id": "s2",
+            "url": "https://en.wikipedia.org/wiki/Padma_Bridge",
+            "siteName": "Wikipedia",
+            "title": "Padma Bridge",
+            "publishedAt": null,
+            "stance": "supports"
+          },
+          {
+            "id": "s3",
+            "url": "https://en.wikipedia.org/wiki/Bangladesh",
+            "siteName": "Wikipedia",
+            "title": "Bangladesh",
+            "publishedAt": null,
+            "stance": "contradicts"
+          },
+          {
+            "id": "s4",
+            "url": "https://en.wikipedia.org/wiki/Bay_of_Bengal",
+            "siteName": "Wikipedia",
+            "title": "Bay of Bengal",
+            "publishedAt": null,
+            "stance": "supports"
+          },
+          {
+            "id": "s5",
+            "url": "https://en.wikipedia.org/wiki/Sundarbans",
+            "siteName": "Wikipedia",
+            "title": "Sundarbans",
+            "publishedAt": null,
+            "stance": "supports"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "description": "Mixed post: a personal claim (💬, no search) plus a checkable one (✅ with a source) (#13).",
+  "steps": [
+    {
+      "text": "Two claims: one personal, one checkable."
+    },
+    {
+      "thinking": true
+    },
+    {
+      "search": "Padma Bridge length km",
+      "results": [
+        {
+          "title": "Padma Bridge - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Padma_Bridge"
+        },
+        {
+          "title": "Padma Multipurpose Bridge",
+          "url": "https://www.padmabridge.gov.bd/"
+        }
+      ]
+    },
+    {
+      "fetch": "https://en.wikipedia.org/wiki/Padma_Bridge",
+      "summary": "The Padma Bridge is 6.15 km long and opened on 25 June 2022."
+    },
+    {
+      "result": {
+        "overall": {
+          "verdict": "correct",
+          "confidence": "high",
+          "explanation": "The checkable claim is correct: the Padma Bridge is 6.15 km long. The visit to Dhaka is a personal claim that no public source can settle."
+        },
+        "claimsFound": 2,
+        "claims": [
+          {
+            "summary": "The author visited Dhaka yesterday",
+            "verdict": "not_checkable",
+            "confidence": "high",
+            "reason": "A personal claim with no public record.",
+            "notCheckableType": "personal",
+            "sourceIds": []
+          },
+          {
+            "summary": "The Padma Bridge is 6.15 km long",
+            "verdict": "correct",
+            "confidence": "high",
+            "reason": "The bridge's official length is 6.15 km.",
+            "notCheckableType": null,
+            "sourceIds": [
+              "s1"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://en.wikipedia.org/wiki/Padma_Bridge",
+            "siteName": "Wikipedia",
+            "title": "Padma Bridge",
+            "publishedAt": null,
+            "stance": "supports"
+          }
+        ]
+      }
+    }
+  ]
+}
