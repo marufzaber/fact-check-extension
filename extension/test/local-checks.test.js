@@ -169,6 +169,44 @@ describe("downloadImage (#6)", () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 
+  // A host that sends 10 bytes every 20 ms, forever: never stalls, never ends.
+  const drip = () =>
+    new ReadableStream({
+      start(c) {
+        c.enqueue(PNG);
+      },
+      async pull(c) {
+        await Bun.sleep(20);
+        c.enqueue(new Uint8Array(10));
+      },
+    });
+
+  test("a host that drips bytes forever → unreachable at the total backstop (QA #49)", async () => {
+    const t0 = Date.now();
+    const r = await reason(downloadImage("https://cdn.example/x", { fetch: async () => new Response(drip()), timeoutMs: 100, totalMs: 300 }));
+    expect(r).toBe("unreachable");
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  test("Cancel during a slow download → cancelled at once (QA #49, #21)", async () => {
+    const ctrl = new AbortController();
+    const p = downloadImage("https://cdn.example/x", { fetch: async () => new Response(drip()), signal: ctrl.signal });
+    await Bun.sleep(100);
+    const t0 = Date.now();
+    ctrl.abort();
+    expect(await reason(p)).toBe("cancelled");
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+
+  test("Cancel before the server answers → cancelled; already cancelled → cancelled", async () => {
+    const hang = (_u, init) => new Promise((_, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted"))));
+    const ctrl = new AbortController();
+    const p = downloadImage("https://cdn.example/x", { fetch: hang, signal: ctrl.signal });
+    ctrl.abort();
+    expect(await reason(p)).toBe("cancelled");
+    expect(await reason(downloadImage("https://cdn.example/x", { fetch: hang, signal: ctrl.signal }))).toBe("cancelled");
+  });
+
   test("slow server → unreachable after the timeout", async () => {
     const hang = (_u, init) => new Promise((_, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted"))));
     expect(await reason(downloadImage("https://cdn.example/x", { fetch: hang, timeoutMs: 20 }))).toBe("unreachable");
@@ -194,6 +232,14 @@ describe("buildCheckRequest", () => {
     const r = await buildCheckRequest({ kind: "image", srcUrl: "https://cdn.example/x", ...page }, { now, fetch: imageFetch(JPEG) });
     expect(r.body).toEqual({ kind: "image", image: { mediaType: "image/jpeg", dataBase64: toBase64(JPEG) }, ...page, checkedAt: localIsoTime(now) });
   });
+  test("a cancelled image download builds no body (the panel then shows Cancelled)", async () => {
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const hang = (_u, init) => new Promise((_, rej) => (init.signal.aborted ? rej(new Error("aborted")) : init.signal.addEventListener("abort", () => rej(new Error("aborted")))));
+    const r = await buildCheckRequest({ kind: "image", srcUrl: "https://cdn.example/x", ...page }, { fetch: hang, signal: ctrl.signal });
+    expect(r.ok).toBe(false);
+  });
+
   test("image that can't be read → SPEC message, no body", async () => {
     const r = await buildCheckRequest({ kind: "image", srcUrl: "blob:x", ...page });
     expect(r).toEqual({ ok: false, message: "Can't read this image — try a screenshot" });

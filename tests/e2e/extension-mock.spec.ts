@@ -6,6 +6,7 @@
 //   source links ........................................ #18
 //   two checks at once .................................. #20
 //   Cancel (DOM + cancel request at the mock) ........... #21
+//   Cancel during a slow image download (nothing sent) .. #21, #6
 //   closing the panel (stream disconnect at the mock) ... #22
 //   too short / too long / unreadable image ............. #4, #5, #6 (no POST /checks at the mock)
 //   before setup ........................................ #26 (no request at the mock)
@@ -108,6 +109,42 @@ describe("check cards against the mock", () => {
     const after = (await mock.log()).slice(logAt);
     expect(after).toContainEqual(expect.objectContaining({ type: "request", method: "POST", path: `/checks/${id}/cancel`, status: 204 }));
     expect((await mock.checks()).find((c) => c.id === id)).toMatchObject({ ended: true, endedWith: "cancelled" });
+  });
+
+  test("Cancel during a slow image download: Cancelled within 3 s, nothing sent (#21, #6)", async () => {
+    // An image host that never stalls but never finishes: 10 bytes every 50 ms.
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+    const drip = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(png);
+            },
+            async pull(c) {
+              await Bun.sleep(50);
+              c.enqueue(new Uint8Array(10));
+            },
+          }),
+          { headers: { "Content-Type": "image/png" } },
+        ),
+    });
+    try {
+      const logAt = (await mock.log()).length;
+      const card = await panel.checkImage(`http://127.0.0.1:${drip.port}/meme.png`);
+      await card.locator(".cancel").waitFor();
+      await panel.page.waitForTimeout(500); // well into the download
+      const t0 = Date.now();
+      await card.locator(".cancel").click();
+      await panel.waitForState(card, "cancelled", 3000);
+      expect(Date.now() - t0).toBeLessThan(3000);
+      expect(await card.locator(".status").textContent()).toBe("Cancelled");
+      expect(await requestsSince(logAt)).toEqual([]);
+    } finally {
+      drip.stop(true);
+    }
   });
 
   test("too short, too long and unreadable images send nothing (#4, #5, #6)", async () => {
