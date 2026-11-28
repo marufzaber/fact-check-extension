@@ -1,0 +1,1 @@
+- 2026-11-28 · SWE One · T0.5 done: Owner set branch protection on `main` (3 required checks, no bypassing). QA verified #34 with probe #19 (`mergeable_state: blocked`, closed unmerged). CI hardening after a 13-minute hang on #9: job limits of 10/15/10 minutes and a 5-minute hard limit on the whole `bun test` run in the Makefile (Bun already fails a single stuck test after 5 s).

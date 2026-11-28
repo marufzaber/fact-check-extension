@@ -13,7 +13,7 @@ Each task is small enough for one agent session and has its own **check**. The o
 - [x] **T0.4 · QA Tester · Fake Claude.** `tests/fake-claude/claude`, a stand-in executable the server can run in place of the real `claude`. It replays a fixture chosen by an environment variable: success, multi-claim, not checkable, plan limit, signed out, invalid output, slow (hangs), and invented source.
   *Check:* each fixture runs and exits as described; documented in `tests/fake-claude/README.md`.
 
-- [ ] **T0.5 · SWE One · CI.** `.github/workflows/ci.yml`: on `pull_request` and pushes to `main`, runs `make check` (with coverage, an 80% floor on `server/` and the extension logic modules), the Playwright e2e tests (once they exist) and gitleaks over the full history. Read-only permissions, actions pinned to commit SHAs, no secrets. Branch protection on `main` requires CI to pass. Adds the CI badge to the README. #34 #35 #37.
+- [x] **T0.5 · SWE One · CI.** `.github/workflows/ci.yml`: on `pull_request` and pushes to `main`, runs `make check` (with coverage, an 80% floor on `server/` and the extension logic modules), the Playwright e2e tests (once they exist) and gitleaks over the full history. Read-only permissions, actions pinned to commit SHAs, no secrets. Branch protection on `main` requires CI to pass. Adds the CI badge to the README. #34 #35 #37.
   *Check:* a PR with a failing test or a fake key is blocked; a clean PR is green.
 
 ## Milestone 1: Server works end to end with curl (SWE One)
