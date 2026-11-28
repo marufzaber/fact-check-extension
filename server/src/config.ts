@@ -9,6 +9,10 @@ export interface ServerConfig {
   claudePath: string;
   /** CLAUDE_CONFIG_DIR for Claude Code runs (holds Owner's sign-in). See docs/SPIKE-T0.1.md. */
   claudeConfigDir: string;
+  /** Whole-check budget, retry included (#23). FC_CHECK_TIMEOUT_MS, for tests. */
+  checkTimeoutMs: number;
+  /** This box's own host names: Claude Code may not connect to their addresses. */
+  selfHosts: string[];
 }
 
 export const MIN_ACCESS_KEY_LENGTH = 32;
@@ -29,5 +33,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     accessKey,
     claudePath: env.CLAUDE_PATH || "claude",
     claudeConfigDir: env.FC_CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"),
+    checkTimeoutMs: positiveInt(env.FC_CHECK_TIMEOUT_MS, 120_000, "FC_CHECK_TIMEOUT_MS"),
+    selfHosts: (env.FC_SELF_HOSTS ?? "ai-bangla-techno-song.isomux.app")
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean),
   };
+}
+
+function positiveInt(raw: string | undefined, fallback: number, name: string): number {
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
+  return n;
 }

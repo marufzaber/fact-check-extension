@@ -1,18 +1,34 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { start } from "../src/main.ts";
 import { auth, TEST_KEY } from "./helpers/keys.ts";
-import { stubClaude } from "./helpers/stub-claude.ts";
 
-const env = () => ({ PORT: "0", FC_ACCESS_KEY: TEST_KEY, CLAUDE_PATH: stubClaude(`echo '{"loggedIn":true}'`) });
+const FAKE = join(import.meta.dir, "../../tests/fake-claude/claude");
+const env = () => ({ ...process.env, PORT: "0", FC_ACCESS_KEY: TEST_KEY, CLAUDE_PATH: FAKE, FC_SELF_HOSTS: "localhost,does-not-resolve.invalid" });
+const ctx = { pageUrl: "https://example.com/p", pageTitle: "Example", checkedAt: "2026-11-28T14:03:00+06:00" };
 
-test("start() serves the app over HTTP on localhost", async () => {
-  const server = start(env());
+test("start() serves the whole flow over HTTP: health, a check with its event stream, the body limit", async () => {
+  const prev = { f: process.env.FAKE_CLAUDE_FIXTURE, s: process.env.FAKE_CLAUDE_STEP_MS };
+  process.env.FAKE_CLAUDE_FIXTURE = "success";
+  process.env.FAKE_CLAUDE_STEP_MS = "0";
+  const app = await start(env());
   try {
-    const base = `http://127.0.0.1:${server.port}`;
+    const base = `http://127.0.0.1:${app.server.port}`;
+    expect(app.proxy.port).toBeGreaterThan(0);
     expect((await fetch(`${base}/health`)).status).toBe(401);
-    const ok = await fetch(`${base}/health`, { headers: auth() });
-    expect(await ok.json()).toEqual({ ok: true, claude: "ready" });
-    // Bodies over 8 MB are refused before they are read.
+    expect(await (await fetch(`${base}/health`, { headers: auth() })).json()).toEqual({ ok: true, claude: "ready" });
+
+    const res = await fetch(`${base}/checks`, {
+      method: "POST",
+      headers: { ...auth(), "content-type": "application/json" },
+      body: JSON.stringify({ kind: "text", text: "Russia is the largest country by area.", ...ctx }),
+    });
+    expect(res.status).toBe(202);
+    const { checkId } = (await res.json()) as { checkId: string };
+    const events = await (await fetch(`${base}/checks/${checkId}/events`, { headers: auth() })).text();
+    expect(events).toStartWith("event: progress\n");
+    expect(events).toContain("event: result\n");
+
     const big = await fetch(`${base}/checks`, {
       method: "POST",
       headers: { ...auth(), "content-type": "application/json" },
@@ -20,17 +36,17 @@ test("start() serves the app over HTTP on localhost", async () => {
     }).catch(() => null);
     expect(big === null || big.status === 413).toBe(true);
   } finally {
-    await server.stop(true);
+    await app.stop();
+    process.env.FAKE_CLAUDE_FIXTURE = prev.f;
+    process.env.FAKE_CLAUDE_STEP_MS = prev.s;
+    if (prev.f === undefined) delete process.env.FAKE_CLAUDE_FIXTURE;
+    if (prev.s === undefined) delete process.env.FAKE_CLAUDE_STEP_MS;
   }
 });
 
 // Smoke test: the entry point really starts when run as a program.
 test("bun server/src/main.ts starts and logs its port, never the key", async () => {
-  const proc = Bun.spawn(["bun", "server/src/main.ts"], {
-    env: { ...process.env, ...env() },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawn(["bun", "server/src/main.ts"], { env: env(), stdout: "pipe", stderr: "pipe" });
   try {
     const reader = proc.stdout.getReader();
     let out = "";
@@ -55,6 +71,6 @@ test("the entry point refuses to start without an access key", async () => {
     stdout: "pipe",
     stderr: "pipe",
   });
-  expect(await proc.exited).not.toBe(0);
+  expect(await proc.exited).toBe(1);
   expect(await new Response(proc.stderr).text()).toContain("FC_ACCESS_KEY");
 });
