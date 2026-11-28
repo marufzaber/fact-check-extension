@@ -13,8 +13,9 @@ export function scrubEmails(text) {
 
 /**
  * http(s): scheme + host + path. A local file: "file:///…/<file name>" only,
- * never its folders, which can hold the computer's user name. Other pages:
- * scheme + path. Anything unparseable becomes "".
+ * never its folders, which can hold the computer's user name. Any other page
+ * (data:, blob:, javascript:, about:, chrome-extension:…): its scheme only,
+ * since a data: URL can hold a whole document. Anything unparseable becomes "".
  */
 export function cleanPageUrl(raw) {
   let url;
@@ -28,8 +29,8 @@ export function cleanPageUrl(raw) {
     return scrubEmails("file:///…/" + name).slice(0, MAX_PAGE_URL);
   }
   const isHttp = url.protocol === "https:" || url.protocol === "http:";
-  const base = isHttp ? `${url.protocol}//${url.host}` : url.protocol + (url.href.startsWith(url.protocol + "//") ? "//" : "");
-  return scrubEmails(base + url.pathname).slice(0, MAX_PAGE_URL);
+  if (!isHttp) return url.protocol;
+  return scrubEmails(`${url.protocol}//${url.host}${url.pathname}`).slice(0, MAX_PAGE_URL);
 }
 
 export function cleanPageTitle(raw) {
