@@ -55,16 +55,24 @@ describe("error messages on cards", () => {
 
   test("a 4th check while 3 run says so and sends nothing (#33)", async () => {
     const slow = [];
-    for (let i = 0; i < 3; i++) slow.push(await panel.checkText(`Slow claim number ${i + 1} [mock:slow]`));
-    for (const c of slow) await c.locator(".cancel").waitFor();
-    await panel.page.waitForTimeout(300);
-    const logAt = (await mock.log()).length;
-    const { text } = await status("A fourth claim while three are running");
-    expect(text).toBe("3 checks are already running — wait for one to finish");
-    await panel.page.waitForTimeout(300);
-    expect((await mock.log()).slice(logAt).filter((e) => e.type === "request")).toEqual([]);
-    for (const c of slow) await c.locator(".cancel").click();
-    for (const c of slow) await panel.waitForState(c, "cancelled");
+    try {
+      for (let i = 0; i < 3; i++) slow.push(await panel.checkText(`Slow claim number ${i + 1} [mock:slow]`));
+      // Wait until all three are really running at the server (streams connected),
+      // not just shown: the Cancel button appears before the request is sent.
+      const deadline = Date.now() + 10_000;
+      while ((await mock.checks()).filter((c) => c.scenario === "slow" && !c.ended && c.subscribers > 0).length < 3) {
+        if (Date.now() > deadline) throw new Error("the 3 slow checks never started");
+        await Bun.sleep(50);
+      }
+      const logAt = (await mock.log()).length;
+      const { text } = await status("A fourth claim while three are running");
+      expect(text).toBe("3 checks are already running — wait for one to finish");
+      await panel.page.waitForTimeout(300);
+      expect((await mock.log()).slice(logAt).filter((e) => e.type === "request")).toEqual([]);
+    } finally {
+      for (const c of slow) await c.locator(".cancel").click().catch(() => {});
+      for (const c of slow) await panel.waitForState(c, "cancelled").catch(() => {});
+    }
   });
 
   test("wrong key: the card says so and links to Settings", async () => {
