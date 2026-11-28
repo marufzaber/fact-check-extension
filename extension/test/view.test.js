@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resultFor } from "../dev/mock-server.ts";
-import { CONFIDENCE, NOT_CHECKABLE_TYPES, progressText, resultView, safeHref, VERDICTS } from "../lib/view.js";
+import { CONFIDENCE, NOT_CHECKABLE_TYPES, overallFromClaims, progressText, resultView, safeHref, VERDICTS } from "../lib/view.js";
 
 describe("progressText (#7)", () => {
   test.each([
@@ -34,6 +34,25 @@ test("safeHref allows only http(s)", () => {
   for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "chrome://settings", "nope", null]) {
     expect(safeHref(bad)).toBeNull();
   }
+});
+
+describe("overallFromClaims: API.md rule 7 table, first matching row wins", () => {
+  test.each([
+    [["not_checkable"], "not_checkable"],
+    [["not_checkable", "not_checkable"], "not_checkable"],
+    [["partly_correct"], "partly_correct"],
+    [["incorrect", "partly_correct"], "partly_correct"], // ❌ + ⚠️ → ⚠️ (row order)
+    [["correct", "incorrect"], "partly_correct"],
+    [["correct", "incorrect", "not_checkable"], "partly_correct"],
+    [["incorrect"], "incorrect"],
+    [["incorrect", "cant_verify_yet"], "incorrect"],
+    [["incorrect", "not_checkable"], "incorrect"],
+    [["correct"], "correct"],
+    [["correct", "correct", "not_checkable"], "correct"],
+    [["correct", "cant_verify_yet"], "cant_verify_yet"],
+    [["cant_verify_yet"], "cant_verify_yet"],
+    [["cant_verify_yet", "not_checkable"], "cant_verify_yet"],
+  ])("%p → %p", (claims, overall) => expect(overallFromClaims(claims)).toBe(overall));
 });
 
 describe("resultView", () => {
@@ -75,6 +94,19 @@ describe("resultView", () => {
     expect(resultView(r).view.sources[0].title).toBe("en.wikipedia.org");
   });
 
+  test("a ❌ claim losing its only source becomes ❔; the overall is re-derived (✅ + ❔ + 💬 → ❔) with confidence capped at Medium", () => {
+    const r = resultFor("demo"); // ✅ (s1), ❌ (s2), 💬; overall ⚠️
+    r.sources[1].url = "javascript:x"; // drops s2: the ❌ claim becomes ❔
+    const v = resultView(r).view;
+    expect(v.claims.map((c) => c.verdict)).toEqual(["correct", "cant_verify_yet", "not_checkable"]);
+    expect(v.overall).toMatchObject({ verdict: "cant_verify_yet", confidence: "Medium" });
+  });
+
+  test("an overall verdict that already follows the table is kept, with its confidence", () => {
+    const r = resultFor("multi");
+    expect(resultView(r).view.overall).toMatchObject({ verdict: "partly_correct", confidence: "Medium" });
+  });
+
   test("a source with a non-http(s) link is dropped, not the whole result (QA #32 finding 3)", () => {
     const r = resultFor("success");
     r.sources[0].url = "javascript:alert(1)";
@@ -91,7 +123,7 @@ describe("resultView", () => {
     const v = resultView(r).view;
     expect(v.sources).toEqual([]);
     expect(v.claims[0]).toMatchObject({ verdict: "cant_verify_yet", icon: "❔", sourceIds: [] });
-    expect(v.overall).toMatchObject({ verdict: "cant_verify_yet", label: "Can't verify yet" });
+    expect(v.overall).toMatchObject({ verdict: "cant_verify_yet", label: "Can't verify yet", confidence: "Medium" }); // was High
   });
 
   const broken = {

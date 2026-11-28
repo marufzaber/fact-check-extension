@@ -51,6 +51,21 @@ export function safeHref(url) {
 }
 
 const DECISIVE = new Set(["correct", "incorrect"]);
+
+/**
+ * API.md rule 7: the overall verdict follows from the checkable claims (all but
+ * 💬), first matching row wins. The server already does this; the panel applies
+ * it again after dropping a source, so the card can't contradict itself.
+ */
+export function overallFromClaims(verdicts) {
+  const v = verdicts.filter((x) => x !== "not_checkable");
+  const has = (x) => v.includes(x);
+  if (v.length === 0) return "not_checkable";
+  if (has("partly_correct") || (has("correct") && has("incorrect"))) return "partly_correct";
+  if (has("incorrect") && !has("correct")) return "incorrect";
+  if (v.every((x) => x === "correct")) return "correct";
+  return "cant_verify_yet";
+}
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const isDate = (v) => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
@@ -105,13 +120,14 @@ export function resultView(result) {
     });
   }
 
-  // API.md rule 7: a ✅/❌ overall verdict needs at least one ✅/❌ claim.
-  const overallVerdict = DECISIVE.has(o.verdict) && !claims.some((c) => DECISIVE.has(c.verdict)) ? "cant_verify_yet" : o.verdict;
+  // API.md rule 7, after rule 3 above. If that changes the verdict, confidence is at most medium.
+  const overallVerdict = overallFromClaims(claims.map((c) => c.verdict));
+  const confidence = overallVerdict !== o.verdict && o.confidence === "high" ? "medium" : o.confidence;
 
   return {
     ok: true,
     view: {
-      overall: { ...VERDICTS[overallVerdict], verdict: overallVerdict, confidence: CONFIDENCE[o.confidence] },
+      overall: { ...VERDICTS[overallVerdict], verdict: overallVerdict, confidence: CONFIDENCE[confidence] },
       explanation: o.explanation,
       // #10: shown only when more claims were found than checked.
       claimsLine: r.claimsFound > r.claims.length ? `Checked ${r.claims.length} of ${r.claimsFound} claims` : null,
