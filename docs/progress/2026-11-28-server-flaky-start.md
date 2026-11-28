@@ -1,0 +1,1 @@
+- 2026-11-28 · SWE One · Flaky test fix (QA): the cancel and SIGKILL tests now poll for the fake Claude's `start` line with a deadline instead of sleeping a fixed 300 ms, which failed once on a busy machine.
