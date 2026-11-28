@@ -12,8 +12,9 @@ export function scrubEmails(text) {
 }
 
 /**
- * http(s): scheme + host + path. Other pages (e.g. file: PDFs): scheme + path.
- * Anything unparseable becomes "".
+ * http(s): scheme + host + path. A local file: "file:///…/<file name>" only,
+ * never its folders, which can hold the computer's user name. Other pages:
+ * scheme + path. Anything unparseable becomes "".
  */
 export function cleanPageUrl(raw) {
   let url;
@@ -21,6 +22,10 @@ export function cleanPageUrl(raw) {
     url = new URL(String(raw ?? ""));
   } catch {
     return "";
+  }
+  if (url.protocol === "file:") {
+    const name = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+    return scrubEmails("file:///…/" + name).slice(0, MAX_PAGE_URL);
   }
   const isHttp = url.protocol === "https:" || url.protocol === "http:";
   const base = isHttp ? `${url.protocol}//${url.host}` : url.protocol + (url.href.startsWith(url.protocol + "//") ? "//" : "");
