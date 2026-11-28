@@ -38,12 +38,32 @@ describe("check cards against the mock", () => {
   test("live steps change, then the result in SPEC order (#3, #7, #8)", async () => {
     const card = await panel.checkText("The Padma Bridge is 6.15 km long");
     expect(await card.locator(".status").textContent()).toBe("Checking…");
-    const seen = new Set<string>();
-    while (!(await card.evaluate((el) => el.classList.contains("done")))) {
-      const t = (await card.locator(".step").textContent().catch(() => null)) ?? "";
-      if (t) seen.add(t);
-      await panel.page.waitForTimeout(50);
-    }
+    // Record every step text in the page (a MutationObserver, not polling), and stop at ANY
+    // final state (done, error, cancelled) or after 15 s, so a failure names what the card
+    // showed instead of spinning to bun's timeout and cascading into the next tests.
+    const end = await card.evaluate(
+      (el) =>
+        new Promise<{ state: string; status: string; steps: string[] }>((resolve) => {
+          const steps: string[] = [];
+          const finish = (state: string) => {
+            obs.disconnect();
+            clearTimeout(timer);
+            resolve({ state, status: el.querySelector(".status")?.textContent ?? "", steps });
+          };
+          const look = () => {
+            const t = el.querySelector(".step")?.textContent ?? "";
+            if (t && !steps.includes(t)) steps.push(t);
+            const state = ["done", "error", "cancelled"].find((s) => el.classList.contains(s));
+            if (state) finish(state);
+          };
+          const obs = new MutationObserver(look);
+          const timer = setTimeout(() => finish("still checking after 15 s"), 15_000);
+          obs.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+          look();
+        }),
+    );
+    expect({ state: end.state, status: end.status }).toEqual({ state: "done", status: "" });
+    const seen = new Set(end.steps);
     expect([...seen].some((t) => t.startsWith("Searching: ") || t.startsWith("Reading: "))).toBe(true);
     expect(seen.size).toBeGreaterThan(1);
 
