@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CheckRunner, MESSAGES, parseJsonObject, type CheckRunnerOptions } from "../src/checks.ts";
+import { CheckRunner, MESSAGES, type CheckRunnerOptions } from "../src/checks.ts";
+import type { Result } from "../src/result.ts";
 import type { CheckInput } from "../src/validate.ts";
 
 const FAKE = join(import.meta.dir, "../../tests/fake-claude/claude");
@@ -160,6 +161,17 @@ describe("failures map to stream errors", () => {
     expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
   });
 
+  test("a result processor that throws → internal, not a hang", async () => {
+    const { runner } = setup("success", {
+      processResult: () => {
+        throw new Error("bug");
+      },
+    });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).data.code).toBe("internal");
+    expect(runner.runningCount).toBe(0);
+  });
+
   test("claude missing → internal", async () => {
     const { runner } = setup("success", { claudePath: "/nonexistent/claude" });
     const id = await startId(runner);
@@ -257,10 +269,58 @@ describe("limits, cancel and timeout", () => {
   });
 });
 
-describe("parseJsonObject", () => {
-  test("accepts one JSON object, fenced or not", () => {
-    expect(parseJsonObject('{"a":1}', new Set())).toEqual({ ok: true, result: { a: 1 } });
-    expect(parseJsonObject('```json\n{"a":1}\n```', new Set())).toEqual({ ok: true, result: { a: 1 } });
-    for (const t of ["prose", "[1]", "null", "```\n[]\n```"]) expect(parseJsonObject(t, new Set()).ok).toBe(false);
+describe("results follow the API.md rules end to end (T1.3)", () => {
+  const resultOf = async (fixture: string): Promise<Result> => {
+    const { runner } = setup(fixture);
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
+    return final(evs).data as unknown as Result;
+  };
+
+  test("invented-source: the made-up link is dropped; the claim that relied on it becomes ❔ (#16)", async () => {
+    const r = await resultOf("invented-source");
+    expect(r.sources.map((s) => s.id)).not.toContain("s2");
+    expect(r.claims[0]?.sourceIds.length).toBeGreaterThan(0);
+    expect(r.claims[1]?.verdict).toBe("cant_verify_yet");
+    expect(r.claims[1]?.sourceIds).toEqual([]);
+  });
+
+  test("disagreement: a ✅ with sources on both sides becomes ⚠️ (#17)", async () => {
+    const r = await resultOf("disagreement");
+    expect(r.claims[0]?.verdict).toBe("partly_correct");
+    expect(new Set(r.sources.map((s) => s.stance))).toEqual(new Set(["supports", "contradicts"]));
+    expect(["correct", "incorrect"]).not.toContain(r.overall.verdict);
+  });
+
+  test("too-many-claims: the first 5 kept, claimsFound 7, no retry (#10)", async () => {
+    const { runner, fakeLog } = setup("too-many-claims");
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    const r = final(evs).data as unknown as Result;
+    expect(r.claims).toHaveLength(5);
+    expect(r.claimsFound).toBe(7);
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(1);
+  });
+
+  test("multi-claim: 5 of 8 (#10); mixed and not-checkable: 💬 with no sources (#12, #13)", async () => {
+    const m = await resultOf("multi-claim");
+    expect([m.claims.length, m.claimsFound]).toEqual([5, 8]);
+    const mixed = await resultOf("mixed");
+    expect(mixed.claims[0]).toMatchObject({ verdict: "not_checkable", notCheckableType: "personal", sourceIds: [] });
+    expect(mixed.claims[1]?.sourceIds.length).toBeGreaterThan(0);
+    const nc = await resultOf("not-checkable");
+    expect(nc.claims.every((c) => c.verdict === "not_checkable" && c.sourceIds.length === 0)).toBe(true);
+  });
+
+  test("fetch-error: a page that failed to open can't be cited; success-fenced parses", async () => {
+    const r = await resultOf("fetch-error");
+    expect(r.sources.some((s) => s.url.includes("blocked.test"))).toBe(false);
+    expect((await resultOf("success-fenced")).overall.verdict).toBe("correct");
+  });
+
+  test("invalid-shape twice → bad_model_output after 2 runs (#9, #32)", async () => {
+    const { runner, fakeLog } = setup("invalid-shape");
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).data.code).toBe("bad_model_output");
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
   });
 });

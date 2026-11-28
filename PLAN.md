@@ -22,7 +22,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* integration tests with the fake Claude pass, and a wrong key never starts a run.
 - [x] **T1.2 · Check runner.** Starts Claude Code with the T0.1 flags and the fact-check prompt (claim split ≤ 5, 💬 before searching, English, page context), streams `progress`, applies the 120 s timeout, cancel and the 3-check limit. #7 #12 #21 #23 #28 #33.
   *Check:* tests for timeout, cancel and the 4th check pass with the fake Claude.
-- [ ] **T1.3 · Result validation.** Enforces the strict JSON shape and API.md rules 1–6: source check against the tool log, a disagreement rule, one retry. #8 #9 #10 #16 #17 #32.
+- [x] **T1.3 · Result validation.** Enforces the strict JSON shape and API.md rules 1–6: source check against the tool log, a disagreement rule, one retry. #8 #9 #10 #16 #17 #32.
   *Check:* the invented-source fixture loses its link and downgrades to ❔; the invalid-output fixture retries once, then returns `bad_model_output`.
 - [ ] **T1.4 · Error mapping.** Plan limit (with reset time), signed out. #30 #31.
   *Check:* fixtures map to the right error codes and messages.
