@@ -135,13 +135,13 @@ data: {"code":"plan_limit","message":"…","resetsAt":"…"}
 4. A claim whose sources include both `supports` and `contradicts` can't be `correct` or `incorrect`. If the model says it is, change it to `partly_correct` (#17).
 5. Every `sourceIds` entry refers to an existing source. Sources no claim uses are removed.
 6. A `not_checkable` claim has `sourceIds: []`.
-7. **The server sets the overall verdict from the claims.** It doesn't trust the model's overall verdict. The rules run in the order 3, 4, then 7. Then, looking only at the checkable claims (all except `not_checkable`):
+7. **The server sets the overall verdict from the claims.** It doesn't trust the model's overall verdict. The rules run in the order 3, 4, then 7. Then, looking only at the checkable claims (all except `not_checkable`): the first matching row wins.
 
    | Checkable claims | Overall verdict |
    |---|---|
    | none (every claim is 💬) | `not_checkable` |
    | any `partly_correct`, or both `correct` and `incorrect` | `partly_correct` |
-   | at least one `incorrect`, no `correct` (others may be `cant_verify_yet`) | `incorrect` |
+   | at least one `incorrect`, no `correct` or `partly_correct` (others may be `cant_verify_yet`) | `incorrect` |
    | all `correct` | `correct` |
    | otherwise: `correct` mixed with `cant_verify_yet`, or all `cant_verify_yet` | `cant_verify_yet` |
 
