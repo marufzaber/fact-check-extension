@@ -1,0 +1,1 @@
+- 2026-11-28 · SWE One · Regression test: a 5 MB image check (7 MB JSON) over a real socket to the real server. After SWE Two's report of the CI runner freezing on such a body in the mock, it passes on GitHub's ubuntu-24.04 runner (202 in 21 ms), so the server's body path is not affected.
