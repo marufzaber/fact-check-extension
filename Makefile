@@ -9,8 +9,12 @@ install:
 typecheck:
 	bunx tsc -p tsconfig.json
 
+# The whole run gets 5 minutes (it takes about 15 s), so a hang, even after the last
+# test (an open handle), fails fast with a clear exit instead of blocking CI.
+TEST_LIMIT := $(shell command -v timeout >/dev/null 2>&1 && echo "timeout --kill-after=10 300")
+
 test:
-	bun test --coverage --coverage-reporter=text --coverage-reporter=lcov
+	$(TEST_LIMIT) bun test --coverage --coverage-reporter=text --coverage-reporter=lcov
 
 # Line-coverage floor (80%) for server/src and extension/lib (SPEC #35).
 coverage:
