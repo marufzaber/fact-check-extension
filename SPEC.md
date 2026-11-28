@@ -33,7 +33,7 @@ Let the owner fact-check any text or image on any website in two clicks: select 
 - Confidence level (**High / Medium / Low**) on the overall verdict and on each claim.
 - Overall verdict plus a per-claim breakdown, at most **5 claims** per check ("Checked 5 of 8 claims" when more are found).
 - Input in any language; **the output is always in English** (labels, explanation, claim summaries). Sources can be in any language.
-- Context sent with each check: the selected text (or image), the page address, the page title and today's date.
+- Context sent with each check: the selected text (or image), the page address, the page title and today's date. **The page address is cut to its scheme, host and path**: no query (`?…`), no fragment (`#…`), no user name or password. Email addresses in the address or title are replaced with `[email]`. Share links and mail URLs often carry tokens. *(Clarified 2026-11-28, QA Q14.)*
 - Selection limits: at least 15 characters, at most 5,000 characters. Images up to 5 MB.
 - Sources: Claude chooses and judges the sources itself, with no fixed ranking. Each shows the site name, page title, publish date (when known) and a clickable link.
 - A small private service on the owner's Isomux server (`ai-bangla-techno-song.isomux.app`) that runs unmodified Claude Code, signed in with the owner's subscription.
@@ -69,27 +69,30 @@ Each item passes or fails as written.
 3. Choosing either item opens the side panel within 1 second, with a new card in a "Checking…" state.
 4. A selection under 15 characters shows *"Select a full sentence or claim to check"* and sends nothing to the server.
 5. A selection over 5,000 characters shows *"Selection too long (N / 5,000 characters) — select a smaller part"* with the real count, and sends nothing.
+
+   *Characters are counted as Unicode code points after trimming spaces at both ends, the same way in the extension and on the server. Counts are shown with thousands separators ("5,231").*
+
 6. An image over 5 MB, or one the extension can't download, shows *"Can't read this image — try a screenshot"* and sends nothing.
 
 **Progress and results**
 7. While a check runs, its card shows at least one live progress step that changes as work happens (e.g. "Searching: …", "Reading: …").
 8. A finished card shows, in this order: overall verdict icon and label; confidence; a 2–4 sentence explanation in English; a per-claim list (icon, label, confidence, a one-line English summary, a one-line reason); sources.
 9. Every verdict, on the overall result and on each claim, is exactly one of the five labels in §3.
-10. Text with more than 5 claims shows exactly 5 claims and the line "Checked 5 of N claims".
+10. Text with more than 5 claims shows exactly 5 claims and the line "Checked 5 of N claims". If the model returns more than 5, the server keeps the first 5 and keeps the count of claims found. It doesn't retry.
 11. A post in Bangla (or any non-English language) gets a result entirely in English.
 12. A personal claim ("I ate rice this morning") gets 💬 **Not checkable**, type *personal claim*, and the server log shows no web search for it.
 13. A mixed post ("I visited Dhaka yesterday and the Padma Bridge is 6.15 km long") shows 💬 for the first claim and a ✅/❌/⚠️/❔ verdict with at least one source for the second.
 14. A widely known false claim (e.g. "The Great Wall of China is visible from the Moon with the naked eye") gets ❌ with at least one source.
 15. A widely known true claim (e.g. "Russia is the largest country by area") gets ✅ with at least one source.
 16. Every source link shown is a page Claude actually opened or got back from a search during that check. The server drops any cited link not in the check's tool log. If a claim's ✅/❌ verdict loses all its sources this way, the claim becomes ❔ **Can't verify yet**.
-17. When the sources found disagree, the card shows sources on both sides, and the verdict is ⚠️ or ❔, not ✅ or ❌.
+17. When the sources found disagree, the card shows sources on both sides, and the verdict is ⚠️ or ❔, not ✅ or ❌. A claim the server has to downgrade for this reason becomes ⚠️ **Partly correct / misleading**. If, after any downgrade, the overall verdict is ✅ or ❌ but no claim is ✅ or ❌, the overall verdict becomes ❔ **Can't verify yet**.
 18. Each source shows its site name and a working link; the link opens in a new tab.
 19. Checking an image of a quote card with a false statistic returns a per-claim verdict naming that statistic.
 
 **Several checks, cancel, close**
 20. Starting a second check while one runs adds a second card. Both finish independently, newest card on top.
 21. **Cancel** on a running card stops it within 3 seconds, marks the card "Cancelled", and the server stops that Claude Code run.
-22. Closing the side panel and reopening it shows an empty panel: no earlier results.
+22. Closing the side panel and reopening it shows an empty panel: no earlier results. **Closing the panel cancels any check still running** (the server stops it when the panel's connection drops), so it doesn't use plan limit or hold one of the 3 slots. *(Clarified 2026-11-28.)*
 23. A check that runs over 120 seconds stops and shows *"This check took too long — try a shorter selection"*.
 
 **Settings and security**
