@@ -198,6 +198,26 @@ describe("event stream", () => {
     expect(events.at(-1)!.data.code).toBe("cancelled");
   });
 
+  test("the dev log records requests with status and client disconnects, in order", async () => {
+    start();
+    const id = await startCheck("A long enough claim here [mock:slow]");
+    const ctrl = new AbortController();
+    const res = await fetch(`${mock.url}/checks/${id}/events`, { headers: auth(), signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    await reader.read();
+    ctrl.abort();
+    await reader.cancel().catch(() => {});
+    await Bun.sleep(50);
+    await post(`/checks/${id}/cancel`);
+    const { log } = (await (await fetch(`${mock.url}/__mock/log`, { headers: auth() })).json()) as any;
+    expect(log.map((e: any) => [e.type, e.method ?? "", e.path, e.status ?? ""])).toEqual([
+      ["request", "POST", "/checks", 202],
+      ["request", "GET", `/checks/${id}/events`, 200],
+      ["disconnect", "", `/checks/${id}/events`, ""],
+      ["request", "POST", `/checks/${id}/cancel`, 204],
+    ]);
+  });
+
   test("a finished check records how it ended", async () => {
     start();
     const id = await startCheck("The Padma Bridge is 6.15 km long");

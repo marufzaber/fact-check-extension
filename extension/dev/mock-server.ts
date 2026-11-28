@@ -5,6 +5,7 @@
 //   MOCK_PORT=9000 MOCK_KEY=other bun extension/dev/mock-server.ts
 //   MOCK_CLAUDE=signed_out ...                  # /health reports signed_out
 //   GET /__mock/checks (with the key)           # dev only: how each check ended
+//   GET /__mock/log (with the key)              # dev only: requests and stream disconnects, in order
 //
 // Pick a scenario per check by putting "[mock:<name>]" in the selected text
 // (or the page title, for images). Names are listed in SCENARIOS below.
@@ -193,6 +194,9 @@ export function createMockServer(opts: MockOptions = {}) {
   const failures = new Map<string, number[]>(); // ip -> times of wrong keys
   const blockedUntil = new Map<string, number>();
   let seq = 0;
+  // Dev-only log for e2e tests: every API request, and every stream the client
+  // closed. Bodies aren't kept, only method, path and (for POST /checks) kind.
+  const log: { at: number; type: "request" | "disconnect"; method?: string; path: string; status?: number }[] = [];
   const forgetTimers = new Set<ReturnType<typeof setTimeout>>();
   const pings = new Set<ReturnType<typeof setInterval>>();
 
@@ -308,6 +312,7 @@ export function createMockServer(opts: MockOptions = {}) {
         clearInterval(ping);
         pings.delete(ping);
         check.subscribers.delete(ctrl);
+        log.push({ at: Date.now(), type: "disconnect", path: `/checks/${check.id}/events` });
         // API.md: the check is cancelled when its last subscriber disconnects.
         if (check.subscribers.size === 0) end(check, "error", { code: "cancelled", message: "Cancelled" });
       },
@@ -322,7 +327,15 @@ export function createMockServer(opts: MockOptions = {}) {
     hostname: opts.hostname ?? "127.0.0.1",
     idleTimeout: 0,
     async fetch(req, srv) {
-      const ip = srv.requestIP(req)?.address ?? "unknown";
+      const path = new URL(req.url).pathname;
+      const res = await handle(req, srv.requestIP(req)?.address ?? "unknown");
+      if (!path.startsWith("/__mock/")) log.push({ at: Date.now(), type: "request", method: req.method, path, status: res.status });
+      return res;
+    },
+  });
+
+  async function handle(req: Request, ip: string): Promise<Response> {
+    {
       const denied = authorize(req, ip);
       if (denied) return denied;
       const url = new URL(req.url);
@@ -331,6 +344,7 @@ export function createMockServer(opts: MockOptions = {}) {
       if (req.method === "GET" && path === "/health") return json(200, { ok: true, claude });
 
       // Dev-only (not in docs/API.md): how each check went, for e2e tests.
+      if (req.method === "GET" && path === "/__mock/log") return json(200, { log });
       if (req.method === "GET" && path === "/__mock/checks") {
         return json(200, {
           checks: [...checks.values()].map((c) => ({ id: c.id, scenario: c.scenario, ended: c.ended, endedWith: c.endedWith, subscribers: c.subscribers.size })),
@@ -382,8 +396,8 @@ export function createMockServer(opts: MockOptions = {}) {
         }
       }
       return apiError(404, "not_found", "No such route.");
-    },
-  });
+    }
+  }
 
   return {
     url: `http://${opts.hostname ?? "127.0.0.1"}:${server.port}`,
