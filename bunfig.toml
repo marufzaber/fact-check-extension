@@ -1,0 +1,3 @@
+[test]
+# Live tests call real Claude (Owner's plan). They run only via `make live`.
+pathIgnorePatterns = ["tests/live/**", "node_modules/**"]
