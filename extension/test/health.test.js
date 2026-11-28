@@ -54,26 +54,20 @@ describe("testConnection with a fake fetch", () => {
   });
 
   test("headers arrive, then the body stalls → unreachable within the timeout (QA #6 finding 1)", async () => {
-    const stalled = Bun.serve({
-      port: 0,
-      fetch: () =>
-        new Response(
-          new ReadableStream({
-            start(c) {
-              c.enqueue(new TextEncoder().encode('{"ok":tr'));
-            },
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        ),
-    });
-    try {
-      const started = Date.now();
-      const r = await testConnection({ serverUrl: `http://localhost:${stalled.port}`, accessKey: "k" }, { timeoutMs: 200 });
-      expect(r).toEqual({ ok: false, message: MESSAGES.unreachable });
-      expect(Date.now() - started).toBeLessThan(1500);
-    } finally {
-      stalled.stop(true);
-    }
+    // A body that sends half a JSON object and then nothing, like a stuck server.
+    const fetch = async (_url, init) => {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"ok":tr'));
+          init.signal.addEventListener("abort", () => c.error(new Error("aborted")));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const started = Date.now();
+    const r = await testConnection({ serverUrl: "https://a.example", accessKey: "k" }, { fetch, timeoutMs: 100 });
+    expect(r).toEqual({ ok: false, message: MESSAGES.unreachable });
+    expect(Date.now() - started).toBeLessThan(1500);
   });
 
   test("a fetch that ignores the abort signal still times out", async () => {
@@ -97,9 +91,9 @@ describe("testConnection against the mock server", () => {
     mock = createMockServer({ port: 0, key: "test-key" });
     signedOut = createMockServer({ port: 0, key: "test-key", claude: "signed_out" });
   });
-  afterAll(() => {
-    mock.stop();
-    signedOut.stop();
+  afterAll(async () => {
+    await mock.stop();
+    await signedOut.stop();
   });
 
   test("right key → Connected", async () => {
@@ -114,7 +108,7 @@ describe("testConnection against the mock server", () => {
   test("closed port → unreachable", async () => {
     const gone = createMockServer({ port: 0 });
     const url = gone.url;
-    gone.stop();
+    await gone.stop();
     expect((await testConnection({ serverUrl: url, accessKey: "k" })).message).toBe(MESSAGES.unreachable);
   });
 });

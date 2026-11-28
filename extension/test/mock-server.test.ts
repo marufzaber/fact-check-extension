@@ -4,7 +4,9 @@ import { createMockServer } from "../dev/mock-server.ts";
 
 const KEY = "test-key";
 let mock: ReturnType<typeof createMockServer>;
-afterEach(() => mock?.stop());
+afterEach(async () => {
+  await mock?.stop();
+});
 
 function start(opts = {}) {
   mock = createMockServer({ port: 0, key: KEY, stepMs: 5, ...opts });

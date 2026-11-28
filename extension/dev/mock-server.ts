@@ -1,7 +1,7 @@
 // Mock fact-check server for building the extension without the real one.
 // Follows docs/API.md exactly. Nothing here runs Claude.
 //
-//   bun extension/dev/mock-server.ts            # http://localhost:8787, key "dev-key"
+//   bun extension/dev/mock-server.ts            # http://127.0.0.1:8787, key "dev-key"
 //   MOCK_PORT=9000 MOCK_KEY=other bun extension/dev/mock-server.ts
 //   MOCK_CLAUDE=signed_out ...                  # /health reports signed_out
 //
@@ -14,6 +14,7 @@ type Json = Record<string, unknown>;
 
 export type MockOptions = {
   port?: number;
+  hostname?: string;
   key?: string;
   claude?: "ready" | "signed_out";
   stepMs?: number;
@@ -162,6 +163,8 @@ export function createMockServer(opts: MockOptions = {}) {
   const failures = new Map<string, number[]>(); // ip -> times of wrong keys
   const blockedUntil = new Map<string, number>();
   let seq = 0;
+  const forgetTimers = new Set<ReturnType<typeof setTimeout>>();
+  const pings = new Set<ReturnType<typeof setInterval>>();
 
   const running = () => [...checks.values()].filter((c) => !c.ended).length;
 
@@ -182,7 +185,11 @@ export function createMockServer(opts: MockOptions = {}) {
       } catch {}
     }
     check.subscribers.clear();
-    setTimeout(() => checks.delete(check.id), forgetMs);
+    const forget = setTimeout(() => {
+      forgetTimers.delete(forget);
+      checks.delete(check.id);
+    }, forgetMs);
+    forgetTimers.add(forget);
   }
 
   function run(check: Check) {
@@ -284,11 +291,14 @@ export function createMockServer(opts: MockOptions = {}) {
             c.enqueue(enc.encode(": ping\n\n"));
           } catch {
             clearInterval(ping);
+            pings.delete(ping);
           }
         }, heartbeatMs);
+        pings.add(ping);
       },
       cancel() {
         clearInterval(ping);
+        pings.delete(ping);
         check.subscribers.delete(ctrl);
       },
     });
@@ -299,6 +309,7 @@ export function createMockServer(opts: MockOptions = {}) {
 
   const server = Bun.serve({
     port: opts.port ?? 8787,
+    hostname: opts.hostname ?? "127.0.0.1",
     idleTimeout: 0,
     async fetch(req, srv) {
       const ip = srv.requestIP(req)?.address ?? "unknown";
@@ -350,11 +361,25 @@ export function createMockServer(opts: MockOptions = {}) {
   });
 
   return {
-    url: `http://localhost:${server.port}`,
+    url: `http://${opts.hostname ?? "127.0.0.1"}:${server.port}`,
     port: server.port,
+    /** Stops the server and every timer, so nothing keeps the process alive. */
     stop: () => {
-      for (const c of checks.values()) for (const t of c.timers) clearTimeout(t);
-      server.stop(true);
+      for (const c of checks.values()) {
+        for (const t of c.timers) clearTimeout(t);
+        for (const sub of c.subscribers) {
+          try {
+            sub.close();
+          } catch {}
+        }
+        c.subscribers.clear();
+      }
+      for (const t of forgetTimers) clearTimeout(t);
+      forgetTimers.clear();
+      for (const p of pings) clearInterval(p);
+      pings.clear();
+      checks.clear();
+      return server.stop(true);
     },
   };
 }
