@@ -38,7 +38,7 @@ Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLA
 - Never weaken, skip or delete a test to make it pass. If a test is wrong, say so in the PR and let QA decide.
 - **Default to the fake Claude** (`tests/fake-claude/`) in tests. Real Claude runs use Owner's plan limits, which Owner's other agents share. Use them only in the live suite (`make live`), **at most 20 real checks per run**, and never in a loop.
 - Every new behaviour ships with tests. Coverage of `server/` and of the extension logic modules stays at or above 80% lines (CI enforces it).
-- CI (GitHub Actions) has read-only permissions, actions pinned to commit SHAs, `pull_request` triggers only, and **no secrets, ever**. Real Claude never runs in CI.
+- CI (GitHub Actions) has read-only permissions, actions pinned to commit SHAs, `pull_request` triggers only, and **no secrets, ever**. Real Claude never runs in CI. Exception: the tag-only release job may write releases.
 - Record each decision or finished task as one line in `docs/PROGRESS.md`, in the same commit.
 
 ## Security (not optional)
