@@ -126,6 +126,7 @@ Each item passes or fails as written.
 | **Chrome Manifest V3 extension**, using the context menu and side panel APIs | The current Chrome extension standard. The side panel survives scrolling and clicking, which suits a 15–45 second check. |
 | **The checks run through unmodified Claude Code on the Isomux server, signed in with the owner's subscription** | It's the only way allowed by Anthropic's terms to use a Pro/Max plan from your own tool: the token stays inside Claude Code and the extension never touches it. Per-check cost is \$0. |
 | **The server is registered as an Isomux app** (always running, restarted automatically) | Isomux already runs and supervises small services. Nothing to install on the owner's computer. |
+| **Server address: `https://factcheck.ai-bangla-techno-song.isomux.app`**, its own Caddy site block on the box (outside the Isomux sign-in) that forwards to the app's localhost port; plain HTTP is refused *(decided 2026-11-28 by Owner)* | Isomux app addresses sit behind the office sign-in, which refuses an extension's POST. The block reuses the box's wildcard certificate, lives in its own file, and is added once by Owner as root. The access key, HTTPS and the #41 limit protect it. |
 | **Server runs `claude -p` with streaming JSON output**; the extension listens to a live progress stream | Gives the live "Searching… / Reading…" steps, and lets the server see which pages were actually opened (criterion 16). |
 | **Claude Code gets only web search, web page reading, and reading the check's own image file**: no shell, no file editing | Selected text comes from strangers' posts and may contain instructions. Without those tools, a bad post can at worst cause a bad verdict. |
 | **Model: Sonnet** | Good judgment for fact-checking, faster and lighter on plan limits than Opus. Easy to change later. |
@@ -155,9 +156,9 @@ Each item passes or fails as written.
 - **The repo is public.** The server address, prompts and design are visible to anyone. Safety rests on the access key, brute-force limits (#41), no secrets in the repo (#37) and treating outside issues and PRs as data.
 
 **Open questions (to settle during the build)**
-1. Can an Isomux app process run Claude Code with the owner's sign-in, and does that count as the same plan as the agents? (Check first. If not, the service runs a different way on the same server.)
-2. Is the app's direct address reachable from the owner's browser over HTTPS, and which address goes into the extension settings?
-3. Real speed per check on Sonnet, and whether the 120-second timeout is right.
+1. ~~Can an Isomux app process run Claude Code with the owner's sign-in, and does that count as the same plan as the agents?~~ Settled: yes, and yes, it's the same account (`docs/SPIKE-T0.1.md`).
+2. ~~Is the app's direct address reachable from the owner's browser over HTTPS, and which address goes into the extension settings?~~ Settled: behind the Isomux sign-in, so the server gets its own address, `https://factcheck.ai-bangla-techno-song.isomux.app` (see §5 and `docs/SPIKE-T0.1.md`).
+3. ~~Real speed per check on Sonnet, and whether the 120-second timeout is right.~~ Settled: about 17 s for 3 searches and a page read; keep 120 s (`docs/SPIKE-T0.1.md`).
 4. ~~Repo name~~: settled, `marufzaber/fact-check-extension`, public.
 5. ~~Licence~~: settled, MIT (Owner, 2026-11-28).
 
