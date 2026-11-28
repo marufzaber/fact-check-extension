@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { nonLatinShare, normalizeUrl, processReply, validateResult, type Result } from "../src/result.ts";
+import { nonLatinShare, normalizeUrl, overallVerdict, processReply, validateResult, type Result, type Verdict } from "../src/result.ts";
 
 const LOG = new Set(["https://en.wikipedia.org/wiki/Russia", "https://www.britannica.com/place/Russia", "https://Www.example.org/a/"]);
 const src = (id: string, url: string, stance = "supports", extra: object = {}) => ({
@@ -149,6 +149,20 @@ describe("rule 3: only links from this check's tool log (#16)", () => {
     expect(normalizeUrl("https://A.test/")).toBe("a.test");
     expect(normalizeUrl("https://a.test:8443/x/")).toBe("a.test:8443/x");
     expect(normalizeUrl("ftp://a.test/")).toBeNull();
+    expect(normalizeUrl("https://WWW.A.test/x")).toBe("a.test/x"); // one leading www. (rule 3, #42)
+    expect(normalizeUrl("https://www.www.a.test/x")).toBe("www.a.test/x");
+    expect(normalizeUrl("https://wwwa.test/x")).toBe("wwwa.test/x");
+  });
+
+  test("www. or not, a cited page matches the tool log, and the logged URL is shown (QA live run 2, #42)", () => {
+    const log = new Set(["https://britannica.com/science/boiling-point"]);
+    const r = ok(reply({ sources: [src("s1", "https://www.britannica.com/science/boiling-point")] }), log);
+    expect(r.claims[0]?.verdict).toBe("correct");
+    expect(r.sources[0]?.url).toBe("https://britannica.com/science/boiling-point");
+    const back = ok(reply({ sources: [src("s1", "https://en.m.wikipedia.org/wiki/Russia")] }), new Set(["https://www.en.m.wikipedia.org/wiki/Russia"]));
+    expect(back.sources[0]?.url).toBe("https://www.en.m.wikipedia.org/wiki/Russia");
+    // A different subdomain is still a different site.
+    expect(ok(reply({ sources: [src("s1", "https://evil.britannica.com/science/boiling-point")] }), log).claims[0]?.verdict).toBe("cant_verify_yet");
   });
 });
 
@@ -180,12 +194,65 @@ describe("rules 5, 6, 7", () => {
     expect(r.claims[1]).toMatchObject({ notCheckableType: "personal", sourceIds: [] });
   });
 
-  test("rule 7: an overall ✅/❌ with no ✅/❌ claim left becomes ❔, after rules 3 and 4", () => {
+  test("rule 7: the overall verdict is derived after rules 3 and 4, and the model's is ignored (#9, #42)", () => {
+    // The only ✅ loses its invented source (rule 3), so the overall becomes ❔, confidence capped.
     const r = ok(reply({ claims: [claim("correct", ["s9"])], sources: [src("s9", "https://invented.example/")] }));
     expect(r.claims[0]?.verdict).toBe("cant_verify_yet");
-    expect(r.overall.verdict).toBe("cant_verify_yet");
-    const kept = ok(reply({ overall: { verdict: "partly_correct", confidence: "low", explanation: "Mixed." }, claims: [claim("cant_verify_yet", [])] }));
-    expect(kept.overall.verdict).toBe("partly_correct");
+    expect(r.overall).toMatchObject({ verdict: "cant_verify_yet", confidence: "medium" });
+    // QA live run 2: 💬 + ✅ with the model's overall ❔ → ✅; explanation kept, confidence at most medium.
+    const mixed = ok(reply({
+      overall: { verdict: "cant_verify_yet", confidence: "high", explanation: "The only verifiable claim holds up." },
+      claimsFound: 2,
+      claims: [claim("not_checkable", [], { notCheckableType: "personal" }), claim("correct", ["s1"])],
+    }));
+    expect(mixed.overall).toEqual({ verdict: "correct", confidence: "medium", explanation: "The only verifiable claim holds up." });
+    // Agreeing with the server keeps the model's confidence; a low one is never raised.
+    expect(ok(reply()).overall.confidence).toBe("high");
+    const low = ok(reply({ overall: { verdict: "incorrect", confidence: "low", explanation: "x" } }));
+    expect(low.overall).toMatchObject({ verdict: "correct", confidence: "low" });
+  });
+
+  test("rule 7 table, row by row (docs/API.md)", () => {
+    const N = "not_checkable", C = "correct", I = "incorrect", P = "partly_correct", Q = "cant_verify_yet";
+    const cases: [Verdict[], Verdict][] = [
+      [[N], N], [[N, N], N],
+      [[P], P], [[C, I], P], [[I, P], P], [[C, P, Q], P], [[N, C, I], P],
+      [[I], I], [[I, Q], I], [[N, I, I], I],
+      [[C], C], [[C, C, N], C],
+      [[C, Q], Q], [[Q], Q], [[Q, N], Q],
+    ];
+    for (const [vs, want] of cases) expect([vs, overallVerdict(vs)]).toEqual([vs, want]);
+  });
+});
+
+describe("rule 7 against SPEC #9, every mix of claims (#42)", () => {
+  // SPEC #9's sentence, written independently of the table in result.ts.
+  const spec9 = (vs: Verdict[]): Verdict => {
+    const c = vs.filter((v) => v !== "not_checkable");
+    if (c.length === 0) return "not_checkable";
+    if (c.every((v) => v === "correct")) return "correct";
+    if (c.includes("incorrect") && !c.includes("correct") && !c.includes("partly_correct")) return "incorrect";
+    if (c.includes("partly_correct") || (c.includes("correct") && c.includes("incorrect"))) return "partly_correct";
+    return "cant_verify_yet";
+  };
+  const CHECKABLE: Verdict[] = ["correct", "incorrect", "partly_correct", "cant_verify_yet"];
+  const mixes: Verdict[][] = [[]];
+  for (let n = 1; n <= 5; n++) for (const m of mixes.filter((x) => x.length === n - 1)) for (const v of CHECKABLE) mixes.push([...m, v]);
+
+  test("all 1,365 orderings of 0–5 checkable claims (plus a 💬 where there's room) agree, through the whole validator", () => {
+    expect(mixes.length).toBe(1365);
+    const mismatches: string[] = [];
+    for (const m of mixes) {
+      const verdicts = m.length < 5 ? [...m, "not_checkable" as Verdict] : m;
+      const claims = verdicts.map((v) =>
+        v === "not_checkable" ? claim(v, [], { notCheckableType: "opinion" }) : claim(v, v === "correct" || v === "incorrect" ? ["s1"] : []),
+      );
+      // The model always says ✅ overall; the server must not care.
+      const r = ok(reply({ claims, claimsFound: claims.length }));
+      expect(r.claims.map((c) => c.verdict)).toEqual(verdicts); // rules 3 and 4 changed nothing here
+      if (r.overall.verdict !== spec9(verdicts)) mismatches.push(`${verdicts.join("+")} → ${r.overall.verdict}, SPEC says ${spec9(verdicts)}`);
+    }
+    expect(mismatches).toEqual([]);
   });
 });
 

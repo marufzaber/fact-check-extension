@@ -72,9 +72,10 @@ export function normalizeUrl(raw: string): string | null {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   // WebFetch upgrades http to https, so the scheme doesn't matter; neither do
-  // the fragment, a default port or a trailing slash.
+  // the fragment, a default port, a trailing slash or one leading "www." (rule 3).
   const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, "") : "";
-  return `${u.hostname.toLowerCase()}${u.port ? `:${u.port}` : ""}${path}${u.search}`;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  return `${host}${u.port ? `:${u.port}` : ""}${path}${u.search}`;
 }
 
 function hostLabel(url: string): string {
@@ -109,6 +110,19 @@ export function parseReply(textIn: string): unknown {
     if (text.slice(0, start).replace(/```(?:json)?\s*$/, "").trim().length > MAX_STRAY_CHARS) throw e;
     return JSON.parse(text.slice(start, end + 1));
   }
+}
+
+/**
+ * API rule 7: the overall verdict from the claims' verdicts (after rules 3 and 4).
+ * 💬 claims don't count. Rows are checked top to bottom, as in docs/API.md.
+ */
+export function overallVerdict(verdicts: readonly Verdict[]): Verdict {
+  const v = new Set(verdicts.filter((x) => x !== "not_checkable"));
+  if (v.size === 0) return "not_checkable";
+  if (v.has("partly_correct") || (v.has("correct") && v.has("incorrect"))) return "partly_correct";
+  if (v.has("incorrect")) return "incorrect"; // no ✅ here, or the row above matched
+  if (v.size === 1 && v.has("correct")) return "correct";
+  return "cant_verify_yet";
 }
 
 export function validateResult(raw: unknown, toolLog: ReadonlySet<string>): ProcessResult {
@@ -203,9 +217,11 @@ function build(raw: unknown, toolLog: ReadonlySet<string>): Result {
       c.verdict = "partly_correct";
     }
   }
-  // Rule 7: an overall ✅/❌ needs at least one ✅/❌ claim behind it.
-  if ((overall.verdict === "correct" || overall.verdict === "incorrect") && !claims.some((c) => c.verdict === "correct" || c.verdict === "incorrect")) {
-    overall.verdict = "cant_verify_yet";
+  // Rule 7: the overall verdict follows from the claims, whatever the model said.
+  const derived = overallVerdict(claims.map((c) => c.verdict));
+  if (derived !== overall.verdict) {
+    overall.verdict = derived;
+    if (overall.confidence === "high") overall.confidence = "medium";
   }
 
   // Rule 5: drop sources no claim uses.
