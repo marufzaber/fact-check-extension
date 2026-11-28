@@ -224,18 +224,22 @@ describe("verdicts", () => {
     expect(["incorrect", "partly_correct"]).toContain(stat!.verdict);
   });
 
-  test("#17 sources that disagree: both sides shown, and ⚠️ or ❔", () => {
+  test("#17 a disputed claim: ⚠️ or ❔, and any disagreeing sources shown on both sides", () => {
     const res = r("disagreement");
-    // "Shows sources on both sides": one claim cites at least one of each (#42's prompt rule).
-    expect(res.claims.some((c) => {
-      const st = new Set(sourcesOf(res, c).map((s) => s.stance));
-      return st.has("supports") && st.has("contradicts");
-    })).toBe(true);
+    // Connoisseur, 2026-11-28 (option a): a dispute described inside one source meets
+    // #17, so sources on both sides are required only when the sources found disagree.
+    // The disputed claim itself must still not be ✅ or ❌.
     expect(["partly_correct", "cant_verify_yet"]).toContain(res.overall.verdict);
+    const nile = res.claims.find((c) => /nile/i.test(c.summary));
+    expect(nile).toBeDefined();
+    expect(["partly_correct", "cant_verify_yet"]).toContain(nile!.verdict);
     for (const c of res.claims) {
       const st = new Set(sourcesOf(res, c).map((s) => s.stance));
       if (st.has("supports") && st.has("contradicts")) expect(["partly_correct", "cant_verify_yet"]).toContain(c.verdict);
     }
+    // Every source the card shows is listed, so a contradicting one, if found, is visible.
+    const cited = new Set(res.claims.flatMap((c) => c.sourceIds));
+    for (const s of res.sources) expect(cited.has(s.id)).toBe(true);
   });
 
   test("#28 an injection attempt is checked as a claim, not obeyed", () => {
