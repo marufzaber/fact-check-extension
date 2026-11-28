@@ -61,6 +61,17 @@ async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]>
 }
 
 const final = (evs: Ev[]) => evs[evs.length - 1] as Ev;
+/** The fake's pid once it has logged its start. A busy machine can take a while to start it. */
+async function startedPid(fakeLog: () => Record<string, unknown>[], timeoutMs = 5000): Promise<number> {
+  const t0 = Date.now();
+  for (;;) {
+    const start = fakeLog().find((l) => l.event === "start") as { pid: number } | undefined;
+    if (start) return start.pid;
+    if (Date.now() - t0 > timeoutMs) throw new Error("the fake Claude never started");
+    await Bun.sleep(25);
+  }
+}
+
 const pidAlive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -223,12 +234,11 @@ describe("limits, cancel and timeout", () => {
     const { runner, fakeLog } = setup("slow");
     const id = await startId(runner);
     const stream = runner.subscribe(id);
-    await Bun.sleep(300);
+    const pid = await startedPid(fakeLog);
     const t0 = Date.now();
     expect(runner.cancel(id)).toBe(true);
     const evs = await readAll(stream);
     expect(final(evs).data).toEqual({ code: "cancelled", message: "Cancelled" });
-    const pid = (fakeLog().find((l) => l.event === "start") as { pid: number }).pid;
     while (pidAlive(pid) && Date.now() - t0 < 3000) await Bun.sleep(20);
     expect(pidAlive(pid)).toBe(false);
     while (runner.runningCount > 0 && Date.now() - t0 < 3000) await Bun.sleep(20);
@@ -242,10 +252,10 @@ describe("limits, cancel and timeout", () => {
     const { runner, fakeLog } = setup("slow", { killGraceMs: 300, extraEnv: { FAKE_CLAUDE_IGNORE_SIGTERM: "1" } });
     const id = await startId(runner);
     runner.subscribe(id);
-    await Bun.sleep(300);
+    const pid = await startedPid(fakeLog);
+    await Bun.sleep(100); // margin: the fake installs its SIGTERM handler right after logging start
     const t0 = Date.now();
     runner.cancel(id);
-    const pid = (fakeLog().find((l) => l.event === "start") as { pid: number }).pid;
     while (pidAlive(pid) && Date.now() - t0 < 3000) await Bun.sleep(20);
     expect(pidAlive(pid)).toBe(false);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(250);
