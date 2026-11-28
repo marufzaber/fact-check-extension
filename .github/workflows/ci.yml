@@ -67,5 +67,7 @@ jobs:
           curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar xzf gitleaks.tgz gitleaks
+      # Every commit reachable from the commit under test (the PR's merge commit, or main).
+      # Not --all: another branch's history must not fail this run.
       - name: Scan every commit
-        run: ./gitleaks git --redact --no-banner --exit-code 1 .
+        run: ./gitleaks git --redact --verbose --no-banner --exit-code 1 --log-opts="HEAD" .
