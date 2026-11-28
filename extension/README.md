@@ -16,4 +16,4 @@ Layout: `lib/` holds the logic (plain modules, unit-tested), `background.js` is 
 | `contextMenus` | The **Fact Check** and **Fact Check image** right-click items. |
 | `sidePanel` | Results show in Chrome's side panel. |
 | `storage` | Saves the server address and access key in `chrome.storage.local` (nothing else). |
-| optional host access (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | Requested at runtime for **the one server address you enter**, so the extension can call your server. Nothing is granted at install. Plain HTTP is accepted only for `localhost`, for the mock server. |
+| optional host access (`https://*/*`, `http://*/*`) | Nothing is granted at install. **Save** asks once for the server's address plus image downloads ("Needed only to download an image you right-click. The extension never reads pages."). It's used only to call your server and to download the one image you right-click (GET, no cookies, 5 MB cap, PNG/JPEG/WebP/GIF). There are no content scripts. If you decline, settings still save, an **Allow** button asks for the server alone, and images download only from hosts that permit it. |

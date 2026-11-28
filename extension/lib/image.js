@@ -1,5 +1,6 @@
 // Downloading a right-clicked image and turning it into the API's image field
-// (SPEC #6). The media type comes from the file's own bytes, not the server's
+// (SPEC #6). Only the menu click's srcUrl, only http(s), GET without cookies,
+// 5 MB enforced while streaming, and only PNG, JPEG, WebP or GIF. The media type comes from the file's own bytes, not the server's
 // Content-Type header, which is often missing or wrong.
 
 import { MAX_IMAGE_BYTES } from "./limits.js";
@@ -11,6 +12,15 @@ export class ImageError extends Error {
     super(reason);
     this.name = "ImageError";
     this.reason = reason;
+  }
+}
+
+function isHttp(href) {
+  try {
+    const p = new URL(href).protocol;
+    return p === "https:" || p === "http:";
+  } catch {
+    return false;
   }
 }
 
@@ -78,14 +88,20 @@ export async function downloadImage(srcUrl, opts = {}) {
     } catch {
       throw new ImageError("unreachable");
     }
-    if (!["https:", "http:", "data:"].includes(url.protocol)) throw new ImageError("unreachable");
+    if (!isHttp(url.href)) throw new ImageError("unreachable");
     let res;
     try {
-      res = await doFetch(url.href, { signal: ctrl.signal, credentials: "omit", cache: "force-cache" });
+      res = await doFetch(url.href, {
+        method: "GET",
+        credentials: "omit", // never send the site's cookies
+        redirect: "follow",
+        cache: "force-cache",
+        signal: ctrl.signal,
+      });
     } catch {
       throw new ImageError("unreachable");
     }
-    if (!res.ok) throw new ImageError("unreachable");
+    if (!res.ok || (res.url && !isHttp(res.url))) throw new ImageError("unreachable");
     let bytes;
     try {
       bytes = await readCapped(res, limit);

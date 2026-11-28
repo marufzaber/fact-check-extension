@@ -63,20 +63,6 @@ test("toBase64 round-trips large buffers", () => {
 });
 
 describe("downloadImage (#6)", () => {
-  test("ok: media type from the bytes, not the header", async () => {
-    const r = await downloadImage("https://cdn.example/x", { fetch: imageFetch(PNG, { headers: { "Content-Type": "text/plain" } }) });
-    expect(r).toEqual({ mediaType: "image/png", dataBase64: toBase64(PNG) });
-  });
-  test("fetch options: no cookies", async () => {
-    let init;
-    await downloadImage("https://cdn.example/x", { fetch: async (_u, i) => ((init = i), new Response(JPEG)) });
-    expect(init.credentials).toBe("omit");
-  });
-  test("data: URLs work", async () => {
-    const r = await downloadImage("data:image/gif;base64," + toBase64(GIF));
-    expect(r.mediaType).toBe("image/gif");
-  });
-
   const reason = async (p) => {
     try {
       await p;
@@ -86,6 +72,26 @@ describe("downloadImage (#6)", () => {
     }
     throw new Error("did not throw");
   };
+
+  test("ok: media type from the bytes, not the header", async () => {
+    const r = await downloadImage("https://cdn.example/x", { fetch: imageFetch(PNG, { headers: { "Content-Type": "text/plain" } }) });
+    expect(r).toEqual({ mediaType: "image/png", dataBase64: toBase64(PNG) });
+  });
+  test("fetch options: no cookies", async () => {
+    let init;
+    await downloadImage("https://cdn.example/x", { fetch: async (_u, i) => ((init = i), new Response(JPEG)) });
+    expect(init.credentials).toBe("omit");
+  });
+  test("GET, no cookies, follows only http(s) redirects", async () => {
+    let init;
+    await downloadImage("http://cdn.example/x", { fetch: async (_u, i) => ((init = i), new Response(GIF)) });
+    expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "follow" });
+  });
+  test("a redirect that ended on a non-http(s) URL → unreachable", async () => {
+    const res = new Response(PNG);
+    Object.defineProperty(res, "url", { value: "data:image/png;base64,AAAA" });
+    expect(await reason(downloadImage("https://cdn.example/x", { fetch: async () => res }))).toBe("unreachable");
+  });
 
   test("declared size over 5 MB → too_large, without reading", async () => {
     const res = new Response(PNG, { headers: { "Content-Length": String(MAX_IMAGE_BYTES + 1) } });
@@ -118,6 +124,8 @@ describe("downloadImage (#6)", () => {
   });
   test.each([
     ["blob:https://site.example/1234"],
+    ["data:image/gif;base64,R0lGODlh"],
+    ["file:///etc/passwd"],
     ["chrome://favicon/x"],
     ["not a url"],
     [""],

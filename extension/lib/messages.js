@@ -26,6 +26,8 @@ export const MESSAGES = Object.freeze({
   // Always shown with an "Allow" button that asks Chrome again.
   permissionDenied: "Chrome needs your permission to reach this server",
   saved: "Saved",
+  // Beside Save, which also asks for image-download access (decision A).
+  imageAccessNote: "Needed only to download an image you right-click. The extension never reads pages.",
   // Card states.
   checking: "Checking…",
   testing: "Testing…",
