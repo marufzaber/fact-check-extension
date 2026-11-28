@@ -34,12 +34,13 @@ Starts a check. Body:
     "mediaType": "image/png",           // image/png | image/jpeg | image/webp | image/gif
     "dataBase64": "iVBORw0…"            // decoded size ≤ 5 MB
   },
-  "pageUrl": "https://www.facebook.com/…",
-  "pageTitle": "Facebook",
+  "pageUrl": "https://www.facebook.com/…",       // scheme + host + path only (no query, fragment or userinfo); emails → [email]; "" when unknown
+  "pageTitle": "Facebook",                       // emails → [email]; "" when unknown
   "checkedAt": "2026-11-28T14:03:00+06:00" // the user's local time, ISO 8601
 }
 ```
 
+- The server re-applies the `pageUrl` and `pageTitle` cleaning, and accepts `""`, non-http(s) addresses (e.g. `file:` PDFs; sent as scheme + path) and long addresses. It cuts `pageUrl` to 2,048 characters and `pageTitle` to 300 instead of refusing them, so a valid selection never fails because of its page. The prompt tells Claude that the page address and title are context only: never search for them word for word.
 - `202 {"checkId":"c_01J…"}`
 - `400` codes: `invalid_input`, `text_too_short`, `text_too_long`, `image_too_large`, `image_unsupported`. The server checks limits again, even though the extension checks them first (#4–6).
 - `429 too_many_running`: 3 checks are already running (#33).
