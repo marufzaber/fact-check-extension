@@ -117,6 +117,17 @@ jobs:
           path: dist
       - name: Check the checksum
         run: cd dist && sha256sum -c fact-check-extension.zip.sha256
+      # Only a tag on a commit that is on main gets a release.
+      - name: Refuse a tag that isn't on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          status=$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which isn't on main (compare: $status). No release."
+            exit 1
+          fi
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,6 +135,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # --clobber replaces the release's zip and .sha256 with this build's.
             gh release upload "$TAG" dist/fact-check-extension.zip dist/fact-check-extension.zip.sha256 --clobber
           else
             gh release create "$TAG" dist/fact-check-extension.zip dist/fact-check-extension.zip.sha256 \
