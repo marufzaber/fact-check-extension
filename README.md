@@ -65,4 +65,4 @@ See [SECURITY.md](SECURITY.md). Please report problems privately, not in public 
 
 ## Licence
 
-To be decided.
+[MIT](LICENSE)

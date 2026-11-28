@@ -156,7 +156,7 @@ Each item passes or fails as written.
 2. Is the app's direct address reachable from the owner's browser over HTTPS, and which address goes into the extension settings?
 3. Real speed per check on Sonnet, and whether the 120-second timeout is right.
 4. ~~Repo name~~: settled, `marufzaber/fact-check-extension`, public.
-5. Licence for the public repo (recommended: MIT). Owner to choose.
+5. ~~Licence~~: settled, MIT (Owner, 2026-11-28).
 
 **Later phases (not in this spec)**
 - Phone: "Share → Fact Check" from any app, reusing the same server.
