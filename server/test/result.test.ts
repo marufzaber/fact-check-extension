@@ -225,6 +225,37 @@ describe("rules 5, 6, 7", () => {
   });
 });
 
+describe("rule 7 against SPEC #9, every mix of claims (#42)", () => {
+  // SPEC #9's sentence, written independently of the table in result.ts.
+  const spec9 = (vs: Verdict[]): Verdict => {
+    const c = vs.filter((v) => v !== "not_checkable");
+    if (c.length === 0) return "not_checkable";
+    if (c.every((v) => v === "correct")) return "correct";
+    if (c.includes("incorrect") && !c.includes("correct") && !c.includes("partly_correct")) return "incorrect";
+    if (c.includes("partly_correct") || (c.includes("correct") && c.includes("incorrect"))) return "partly_correct";
+    return "cant_verify_yet";
+  };
+  const CHECKABLE: Verdict[] = ["correct", "incorrect", "partly_correct", "cant_verify_yet"];
+  const mixes: Verdict[][] = [[]];
+  for (let n = 1; n <= 5; n++) for (const m of mixes.filter((x) => x.length === n - 1)) for (const v of CHECKABLE) mixes.push([...m, v]);
+
+  test("all 1,365 orderings of 0–5 checkable claims (plus a 💬 where there's room) agree, through the whole validator", () => {
+    expect(mixes.length).toBe(1365);
+    const mismatches: string[] = [];
+    for (const m of mixes) {
+      const verdicts = m.length < 5 ? [...m, "not_checkable" as Verdict] : m;
+      const claims = verdicts.map((v) =>
+        v === "not_checkable" ? claim(v, [], { notCheckableType: "opinion" }) : claim(v, v === "correct" || v === "incorrect" ? ["s1"] : []),
+      );
+      // The model always says ✅ overall; the server must not care.
+      const r = ok(reply({ claims, claimsFound: claims.length }));
+      expect(r.claims.map((c) => c.verdict)).toEqual(verdicts); // rules 3 and 4 changed nothing here
+      if (r.overall.verdict !== spec9(verdicts)) mismatches.push(`${verdicts.join("+")} → ${r.overall.verdict}, SPEC says ${spec9(verdicts)}`);
+    }
+    expect(mismatches).toEqual([]);
+  });
+});
+
 describe("processReply", () => {
   test("parses plain or fenced JSON; anything else is invalid", () => {
     expect(processReply(JSON.stringify(reply()), LOG).ok).toBe(true);
