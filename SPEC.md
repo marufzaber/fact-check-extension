@@ -77,7 +77,7 @@ Each item passes or fails as written.
 **Progress and results**
 7. While a check runs, its card shows at least one live progress step that changes as work happens (e.g. "Searching: …", "Reading: …").
 8. A finished card shows, in this order: overall verdict icon and label; confidence; a 2–4 sentence explanation in English; a per-claim list (icon, label, confidence, a one-line English summary, a one-line reason); sources.
-9. Every verdict, on the overall result and on each claim, is exactly one of the five labels in §3.
+9. Every verdict, on the overall result and on each claim, is exactly one of the five labels in §3. The overall verdict follows from the checkable claims (💬 claims don't count): ✅ only when all are ✅; ❌ when at least one is ❌ and none is ✅; ⚠️ when any is ⚠️ or ✅ and ❌ are mixed; ❔ otherwise; 💬 only when every claim is 💬. *(Clarified 2026-11-28; full table in docs/API.md rule 7.)*
 10. Text with more than 5 claims shows exactly 5 claims and the line "Checked 5 of N claims". If the model returns more than 5, the server keeps the first 5 and keeps the count of claims found. It doesn't retry.
 11. A post in Bangla (or any non-English language) gets a result entirely in English.
 12. A personal claim ("I ate rice this morning") gets 💬 **Not checkable**, type *personal claim*, and the server log shows no web search for it.

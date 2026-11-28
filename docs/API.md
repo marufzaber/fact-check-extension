@@ -131,10 +131,20 @@ data: {"code":"plan_limit","message":"…","resetsAt":"…"}
 **Rules the server enforces before sending a result:**
 1. `claims` holds 1–5 items, and `claimsFound` ≥ `claims.length`. If the model returns more than 5 claims, keep the first 5 and set `claimsFound` to at least the number returned. Don't retry. The panel shows "Checked 5 of N claims" when `claimsFound` > 5 (#10).
 2. All user-facing text is English (#11).
-3. Every `sources[].url` appears in that run's tool log (search results or fetched pages). Others are removed. A `correct`/`incorrect` claim left with no `sourceIds` becomes `cant_verify_yet` (#16).
+3. Every `sources[].url` appears in that run's tool log (search results or fetched pages). Two URLs match when they're equal after lower-casing the host and ignoring one leading `www.`; the source then shows the URL from the tool log. Others are removed. A `correct`/`incorrect` claim left with no `sourceIds` becomes `cant_verify_yet` (#16).
 4. A claim whose sources include both `supports` and `contradicts` can't be `correct` or `incorrect`. If the model says it is, change it to `partly_correct` (#17).
 5. Every `sourceIds` entry refers to an existing source. Sources no claim uses are removed.
 6. A `not_checkable` claim has `sourceIds: []`.
-7. The rules run in the order 3, 4, then 7. After 3 and 4, if `overall.verdict` is `correct` or `incorrect` but no claim is `correct` or `incorrect`, `overall.verdict` becomes `cant_verify_yet` (#16, #17).
+7. **The server sets the overall verdict from the claims.** It doesn't trust the model's overall verdict. The rules run in the order 3, 4, then 7. Then, looking only at the checkable claims (all except `not_checkable`):
+
+   | Checkable claims | Overall verdict |
+   |---|---|
+   | none (every claim is 💬) | `not_checkable` |
+   | any `partly_correct`, or both `correct` and `incorrect` | `partly_correct` |
+   | at least one `incorrect`, no `correct` (others may be `cant_verify_yet`) | `incorrect` |
+   | all `correct` | `correct` |
+   | otherwise: `correct` mixed with `cant_verify_yet`, or all `cant_verify_yet` | `cant_verify_yet` |
+
+   The model's `overall.explanation` and `overall.confidence` are kept. If the server's overall verdict differs from the model's, the confidence becomes at most `medium` (#9, #16, #17).
 
 **Closing the stream cancels the check.** If the client disconnects from `GET /checks/:id/events` before the result, the server cancels that check as if `POST /checks/:id/cancel` had been called (#22). A check with no stream connected within 30 s of `POST /checks` is cancelled too.
