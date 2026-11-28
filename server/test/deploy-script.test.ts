@@ -42,6 +42,7 @@ beforeAll(() => {
     fetch: async (req) => {
       const { pathname } = new URL(req.url);
       if (pathname === "/public") return new Response("", { status: 401 });
+      if (pathname === "/restart") return new Response("", { status: req.headers.get("authorization") === `Bearer ${"t".repeat(40)}` ? 200 : 401 });
       if (alwaysDown) return new Response("down", { status: 502 });
       if (req.headers.get("authorization") !== `Bearer ${"k".repeat(43)}`) return new Response("", { status: 401 });
       return new Response(await Bun.file(join(dir, "health.json")).text());
@@ -65,6 +66,7 @@ async function deploy(sha: string, env: Record<string, string> = {}) {
       FC_PUBLIC_URL: `http://127.0.0.1:${stub.port}/public`,
       FC_HEALTH_TRIES: "2",
       FC_RESTART_CMD: "true",
+      FC_RESTART_URL: `http://127.0.0.1:${stub.port}/restart`, // never the real Isomux API
       FC_INSTALL_CMD: "true",
       FC_CI_CMD: "exit 0",
       ...env,
@@ -115,6 +117,47 @@ describe("server/deploy.sh (#38)", () => {
     } finally {
       alwaysDown = false;
     }
+  });
+
+  test("a failed install or app restart is rolled back too (exit 2, QA #34)", async () => {
+    // Each fails only while B is checked out, so the rollback to A succeeds.
+    const onB = `[ "$(cat ${join(dir, "version")})" != B ]`;
+    for (const [env, msg] of [
+      [{ FC_INSTALL_CMD: onB }, "install failed"],
+      [{ FC_RESTART_CMD: onB }, "app restart failed"],
+    ] as const) {
+      sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+      const r = await deploy(shas.B as string, env);
+      expect(r).toMatchObject({ code: 2, head: shas.A });
+      expect(r.out).toContain(msg);
+      expect(r.out).toContain("NOT deployed");
+    }
+    // If the previous version can't be installed either, that's exit 3.
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    expect((await deploy(shas.B as string, { FC_INSTALL_CMD: "exit 7" })).code).toBe(3);
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
+  });
+
+  test("the access key and the Isomux token never reach curl's argv", async () => {
+    // A curl shim first on PATH records every argument list, then runs the real curl.
+    const bin = join(root, "bin");
+    const argv = join(root, "curl-argv");
+    const real = sh("command -v curl");
+    sh(`mkdir -p ${bin} && printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> ${argv}\nexec ${real} "$@"\n' > ${bin}/curl && chmod +x ${bin}/curl`);
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    const r = await deploy(shas.B as string, {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      FC_RESTART_CMD: "",
+      ISOMUX_AGENT_TOKEN: "t".repeat(40),
+    });
+    expect(r).toMatchObject({ code: 0, head: shas.B }); // both tokens reached the stub on stdin
+    const args = await Bun.file(argv).text();
+    expect(args).toContain("/health");
+    expect(args).toContain("/restart");
+    expect(args).not.toContain("k".repeat(43));
+    expect(args).not.toContain("t".repeat(40));
+    expect(r.out).not.toContain("t".repeat(40));
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
   });
 
   test("a second deploy while one runs is skipped, and the key never appears in the output", async () => {

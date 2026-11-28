@@ -61,13 +61,13 @@ Isomux renews the box's wildcard certificate with its own `isomux-certificate-re
 4. It checks out the commit in `~/fc/deploy`, runs `bun install --frozen-lockfile --production`, restarts the app, and polls `http://127.0.0.1:21000/health` with the key for up to 30 s, expecting `{"ok":true,"claude":"ready"}`.
    - It uses the **local** address, not the public one: there, a stranger's wrong keys can't lock out the box and fake a failure.
    - The public address is checked too (it should answer `401` without a key), but only as a warning.
-5. If the health check fails, it **rolls back** to the previous commit and checks again.
+5. If the install, the restart or the health check fails, it **rolls back** to the previous commit (checkout, install, restart) and checks again. Tokens reach `curl` on stdin, never in its arguments, so `ps` never shows them.
 
 | Exit code | Meaning | What SWE One does |
 |---|---|---|
 | 0 | deployed, or nothing to do | — |
 | 1 | refused (not on main, not green, not a sha) | — |
 | 2 | rolled back | tells Connoisseur and Owner |
-| 3 | the rollback was unhealthy too | pages Owner |
+| 3 | the rollback failed too (install, restart or health) | pages Owner |
 
-Tests: `server/test/deploy-script.test.ts` runs the real script against a throwaway repo: refusals, deploy, skip, rollback, a failed rollback, the lock, and the key never appearing in the output.
+Tests: `server/test/deploy-script.test.ts` runs the real script against a throwaway repo: refusals, deploy, skip, rollback after a failed health check, install or restart, a failed rollback, the lock, the key never appearing in the output, and neither token appearing in `curl`'s arguments.

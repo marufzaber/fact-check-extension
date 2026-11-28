@@ -23,6 +23,7 @@ SHA=${1:?usage: deploy.sh <commit sha>}
 DIR=${FC_DEPLOY_DIR:-$HOME/fc/deploy}
 REPO=${FC_REPO:-marufzaber/fact-check-extension}
 APP=${FC_APP:-fact-check}
+RESTART_URL=${FC_RESTART_URL:-http://localhost:4000/api/apps/$APP/restart}
 HEALTH_URL=${FC_HEALTH_URL:-http://127.0.0.1:21000/health}
 KEY_FILE=${FC_KEY_FILE:-$HOME/.isomux/apps/data/fact-check/access-key}
 PUBLIC_URL=${FC_PUBLIC_URL:-https://factcheck.ai-bangla-techno-song.isomux.app/health}
@@ -34,7 +35,9 @@ log() { echo "deploy: $*"; }
 # The app restart and the CI lookup are commands, so tests can stand in for them.
 restart_app() {
   if [ -n "${FC_RESTART_CMD:-}" ]; then sh -c "$FC_RESTART_CMD"; return; fi
-  curl -sf -o /dev/null -X POST "localhost:4000/api/apps/$APP/restart" -H "Authorization: Bearer $ISOMUX_AGENT_TOKEN"
+  # Tokens go to curl on stdin (-H @-), never in its argv, where `ps` would show them.
+  printf 'Authorization: Bearer %s\n' "$ISOMUX_AGENT_TOKEN" |
+    curl -sf -o /dev/null -X POST "$RESTART_URL" -H @-
 }
 ci_green() {
   if [ -n "${FC_CI_CMD:-}" ]; then sh -c "$FC_CI_CMD" "$1"; return; fi
@@ -46,17 +49,20 @@ healthy() {
   local key out
   key=$(cat "$KEY_FILE")
   for _ in $(seq 1 "$HEALTH_TRIES"); do
-    out=$(curl -s -m 5 -H "Authorization: Bearer $key" "$HEALTH_URL" || true)
+    out=$(printf 'Authorization: Bearer %s\n' "$key" | curl -s -m 5 -H @- "$HEALTH_URL" || true)
     if [ "$out" = '{"ok":true,"claude":"ready"}' ]; then return 0; fi
     sleep 1
   done
   log "health check failed; last answer: ${out:-<none>}"
   return 1
 }
+# Called in `if` conditions, where set -e is off, so each step checks its own result.
+# Any failure here is handled like a failed health check: roll back.
 switch_to() {
-  git -C "$DIR" checkout -q -B deploy "$1"
-  (cd "$DIR" && sh -c "${FC_INSTALL_CMD:-bun install --frozen-lockfile --production}" >/dev/null)
-  restart_app
+  git -C "$DIR" checkout -q -B deploy "$1" || { log "checkout of ${1:0:7} failed"; return 1; }
+  (cd "$DIR" && sh -c "${FC_INSTALL_CMD:-bun install --frozen-lockfile --production}" >/dev/null) ||
+    { log "install failed on ${1:0:7}"; return 1; }
+  restart_app || { log "app restart failed on ${1:0:7}"; return 1; }
 }
 
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { log "refused: '$SHA' is not a full commit sha"; exit 1; }
@@ -73,8 +79,7 @@ if git -C "$DIR" merge-base --is-ancestor "$SHA" "$PREV"; then log "skipped: $SH
 ci_green "$SHA" || { log "refused: CI is not green on $SHA"; exit 1; }
 
 log "deploying ${SHA:0:7} (was ${PREV:0:7})"
-switch_to "$SHA"
-if healthy; then
+if switch_to "$SHA" && healthy; then
   log "deployed ${SHA:0:7}: /health says claude: ready"
   code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$PUBLIC_URL" || true)
   [ "$code" = 401 ] || log "warning: the public address answered $code without a key (expected 401); check the Caddy block (docs/DEPLOY.md)"
@@ -82,8 +87,7 @@ if healthy; then
 fi
 
 log "ROLLING BACK to ${PREV:0:7}"
-switch_to "$PREV"
-if healthy; then
+if switch_to "$PREV" && healthy; then
   log "rolled back to ${PREV:0:7}; ${SHA:0:7} is NOT deployed"
   exit 2
 fi
