@@ -24,7 +24,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* tests for timeout, cancel and the 4th check pass with the fake Claude.
 - [x] **T1.3 · Result validation.** Enforces the strict JSON shape and API.md rules 1–6: source check against the tool log, a disagreement rule, one retry. #8 #9 #10 #16 #17 #32.
   *Check:* the invented-source fixture loses its link and downgrades to ❔; the invalid-output fixture retries once, then returns `bad_model_output`.
-- [ ] **T1.4 · Error mapping.** Plan limit (with reset time), signed out. #30 #31.
+- [x] **T1.4 · Error mapping.** Plan limit (with reset time), signed out. #30 #31.
   *Check:* fixtures map to the right error codes and messages.
 - [ ] **T1.5 · Deploy as an Isomux app.** Register the app; the access key goes in as an app secret (Owner gives it through a secret request); the app restarts on its own after a failure.
   *Check:* `curl` to `/health` on the HTTPS address with the key gets `claude: ready`; without it, `401`.

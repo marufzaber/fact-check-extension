@@ -17,12 +17,19 @@ export type StreamErrorCode = "timeout" | "plan_limit" | "claude_signed_out" | "
 
 export const MESSAGES: Record<StreamErrorCode, string> = {
   timeout: "This check took too long — try a shorter selection",
-  plan_limit: "Your Claude plan limit is reached",
+  plan_limit: "Your Claude plan limit is reached — try again later",
   claude_signed_out: "The server's Claude sign-in needs renewing",
   bad_model_output: "Something went wrong — try again",
   cancelled: "Cancelled",
   internal: "Something went wrong on the server — try again",
 };
+
+/** SPEC #30, server side. The extension shows the time in the user's own zone from `resetsAt`. */
+export function planLimitMessage(resetsAt: string): string {
+  const d = new Date(resetsAt);
+  const hhmm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return `Your Claude plan limit is reached — resets at ${hhmm} UTC`;
+}
 
 export type ProcessResult = { ok: true; result: unknown } | { ok: false; reason: string };
 /** Turns Claude's final text into a result (default: result.ts, the API.md rules). */
@@ -46,6 +53,8 @@ export interface CheckRunnerOptions {
   extraEnv?: Record<string, string>;
   processResult?: ResultProcessor;
   log?: (line: string) => void;
+  /** Called when a run finds Claude Code signed out (so /health stops caching "ready"). */
+  onSignedOut?: () => void;
 }
 
 interface StoredEvent {
@@ -89,8 +98,8 @@ export class CheckRunner {
   private checks = new Map<string, Check>();
   /** Checks holding one of the slots: until they end AND their process has exited (#33). */
   private active = new Set<string>();
-  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv">> &
-    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv">;
+  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut">> &
+    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut">;
 
   constructor(opts: CheckRunnerOptions) {
     this.o = {
@@ -302,6 +311,7 @@ export class CheckRunner {
         this.release(check);
         return;
       case "signed_out":
+        this.o.onSignedOut?.();
         this.fail(check, "claude_signed_out");
         this.release(check);
         return;
@@ -312,7 +322,8 @@ export class CheckRunner {
   }
 
   private fail(check: Check, code: StreamErrorCode, why?: string, resetsAt?: string): void {
-    const data = { code, message: MESSAGES[code], ...(resetsAt ? { resetsAt } : {}) };
+    const message = code === "plan_limit" && resetsAt ? planLimitMessage(resetsAt) : MESSAGES[code];
+    const data = { code, message, ...(resetsAt ? { resetsAt } : {}) };
     this.end(check, { event: "error", data }, why ? `${code} (${why})` : code);
   }
 

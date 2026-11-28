@@ -37,16 +37,23 @@ export async function claudeAuthStatus(
   }
 }
 
+export interface StatusCache {
+  (): Promise<ClaudeStatus>;
+  /** Forget the cached answer, e.g. after a check found Claude Code signed out. */
+  invalidate(): void;
+}
+
 /** Caches the status briefly so repeated /health calls don't each start a process. */
 export function cachedStatus(
   fetchStatus: () => Promise<ClaudeStatus>,
   ttlMs = 15_000,
   now: () => number = Date.now,
-): () => Promise<ClaudeStatus> {
+): StatusCache {
   let cached: { at: number; value: Promise<ClaudeStatus> } | null = null;
-  return () => {
+  const get = () => {
     const t = now();
     if (!cached || t - cached.at >= ttlMs) cached = { at: t, value: fetchStatus() };
     return cached.value;
   };
+  return Object.assign(get, { invalidate: () => (cached = null) });
 }

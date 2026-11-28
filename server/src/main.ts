@@ -3,6 +3,7 @@ import { createApp, MAX_BODY_BYTES } from "./app.ts";
 import { CheckRunner } from "./checks.ts";
 import { loadConfig } from "./config.ts";
 import { EgressProxy } from "./egress-proxy.ts";
+import { cachedStatus, claudeAuthStatus } from "./health.ts";
 
 async function addressesOf(hosts: string[]): Promise<string[]> {
   const out: string[] = [];
@@ -26,13 +27,15 @@ export async function start(env: Record<string, string | undefined> = process.en
     },
   });
   await proxy.listen();
+  const claudeStatus = cachedStatus(() => claudeAuthStatus(config));
   const runner = new CheckRunner({
+    onSignedOut: () => claudeStatus.invalidate(),
     claudePath: config.claudePath,
     claudeConfigDir: config.claudeConfigDir,
     proxyUrl: proxy.url,
     timeoutMs: config.checkTimeoutMs,
   });
-  const app = createApp(config, { checks: runner });
+  const app = createApp(config, { checks: runner, claudeStatus });
   const server = Bun.serve({
     port: config.port,
     // Isomux passes the bind host; without it, stay on localhost behind the proxy.
