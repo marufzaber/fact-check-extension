@@ -55,7 +55,7 @@ One row per SPEC.md §4 criterion (#1–#41). Owned by QA Tester. Phase A is don
 | 31 | Claude signed out → "The server's Claude sign-in needs renewing" | server-int + e2e | `server/test/errors.test.ts`; `server/test/health.test.ts` (`claude: signed_out`); `tests/e2e/errors.spec.ts` | `signed-out` (+ `FAKE_CLAUDE_AUTH=signed_out`) | not started |
 | 32 | Unreadable result → one retry, then "Something went wrong…", nothing partial | server-int + e2e | `server/test/validate.test.ts` (invocation count = 2; `invalid-output,success` recovers); `tests/e2e/errors.spec.ts` | `invalid-output` | not started |
 | 33 | 4th check while 3 run → message, starts nothing | server-int + e2e | `server/test/concurrency.test.ts` (`429 too_many_running`, still 3 processes); `tests/e2e/concurrency.spec.ts` | `slow` | not started |
-| 34 | CI on every PR and push to `main`; failing CI blocks merge | repo | `gh api repos/marufzaber/fact-check-extension/branches/main/protection`; T0.5's red-PR check | – | blocked (repo is private: no branch protection) |
+| 34 | CI on every PR and push to `main`; failing CI blocks merge | repo | `gh api repos/marufzaber/fact-check-extension/branches/main/protection`; T0.5's red-PR check | – | **pass** 2026-11-28: probe PR #19 (red `make check`) → `mergeable_state: blocked`; green PRs `clean`; required = the 3 CI checks, no bypass |
 | 35 | Coverage < 80% on `server/` or extension logic fails CI | repo | CI log of a PR that lowers coverage (T0.5 check) | – | not started |
 | 36 | CI runs e2e in headless Chromium, real server, fake Claude | repo | `.github/workflows/ci.yml` review + a CI run log showing the Playwright job | – | not started |
 | 37 | Secret scan over full history; a committed key fails CI | repo | CI log of a PR with an obviously fake key (T0.5 check) | – | not started |
@@ -64,7 +64,7 @@ One row per SPEC.md §4 criterion (#1–#41). Owned by QA Tester. Phase A is don
 | 40 | README for strangers, with CI badge | manual | `tests/manual/readme.md` (checklist of the five topics + badge) | – | not started |
 | 41 | 10 wrong keys from one address in 1 min → 429 for 10 min | server-int (+ manual on the deployed server) | `server/test/rate-limit.test.ts` (injected clock; right key also refused; other addresses unaffected; expiry after 10 min) | – | not started (Q3 answered) |
 
-**Totals:** 41 rows · 0 pass · 0 fail · 40 not started · 1 blocked.
+**Totals:** 41 rows · 1 pass · 0 fail · 40 not started · 0 blocked.
 
 ## Open questions
 
