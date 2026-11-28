@@ -1,0 +1,11 @@
+{
+  "description": "Plan limit reached, resetting one hour from now (\"resetsAt\": \"+3600\"), so it is always inside the server's 7-day bound. Use this in e2e against the real server; plan-limit keeps a fixed time for tests with a fixed clock. Exits 1.",
+  "exitCode": 1,
+  "steps": [
+    {
+      "planLimit": {
+        "resetsAt": "+3600"
+      }
+    }
+  ]
+}

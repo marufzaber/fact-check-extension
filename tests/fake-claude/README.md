@@ -30,7 +30,8 @@ It needs [Bun](https://bun.sh) on `PATH`.
 | `image` | `Read`s the image path found in the prompt, then searches; ❌ on a false statistic | 0 | #19 |
 | `invalid-output` | Answers in prose, not JSON | 0 | #32 |
 | `invalid-shape` | JSON with unknown verdict labels and missing fields | 0 | #9, #32 |
-| `plan-limit` | `rate_limit_event` (`status: rejected`, `resetsAt` in Unix seconds), an `assistant` message with `error: "rate_limit"`, an error `result` | 1 | #30 |
+| `plan-limit` | `rate_limit_event` (`status: rejected`, `resetsAt` fixed at 2026-11-28 14:00 UTC, in Unix seconds), an `assistant` message with `error: "rate_limit"`, an error `result` | 1 | #30 |
+| `plan-limit-soon` | Same, resetting one hour from now (`"+3600"`): always inside the server's 7-day bound. Use it for e2e against the real server | 1 | #30 |
 | `plan-limit-no-reset` | Same, without `resetsAt` | 1 | #30 |
 | `signed-out` | `assistant` with `error: "authentication_failed"` ("Invalid API key · Please run /login"), error `result` | 1 | #31 |
 | `signed-out-expired` | Same, with the expired-OAuth-token wording | 1 | #31 |
@@ -48,7 +49,7 @@ Each fixture file has a `description` and a list of `steps`. The fake turns each
 | `{"read": "$IMAGE"}` | a `Read` `tool_use` on the image path named in the prompt (or the image file in the working folder). The fake really reads the file: base64 image result when it exists, `File does not exist.` when not, and with `--restricted` a path outside the working folder gets `permission_denied`, like the real one |
 | `{"thinking": true}` | a `thinking_tokens` system message and an `assistant` `thinking` block |
 | `{"result": {…}, "fenced"?}` or `{"resultText": "…"}` | an `assistant` text block, then the `result` message (`result` holds the text; `structured_output` holds the object when `--json-schema` was passed) |
-| `{"planLimit": {"resetsAt"?, "text"?}}`, `{"signedOut": {"text"?}}` | the error messages above |
+| `{"planLimit": {"resetsAt"?, "text"?}}` (`resetsAt`: Unix seconds, or `"+N"` = N seconds from now), `{"signedOut": {"text"?}}` | the error messages above |
 | `{"sleep": ms}`, `{"hang": true}`, `{"stderr": "…"}`, `{"raw": {…}}` | pause, hang until killed, write to stderr, emit a message as is |
 
 The file's `exitCode` (default 0) is the exit code. Like every real run, a fixture also sends one `rate_limit_event` with `status: "allowed"` after the first assistant message (`"rateLimitEvent": false` turns that off). **Only `status: "rejected"` means the plan limit is reached.**

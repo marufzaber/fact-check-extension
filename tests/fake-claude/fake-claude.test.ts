@@ -326,6 +326,14 @@ describe("errors", () => {
     expect(finalMsg(r)).toMatchObject({ type: "result", is_error: true, api_error_status: 429 });
   });
 
+  test("plan-limit-soon resets an hour from now (\"+3600\"), so it never goes stale", async () => {
+    const r = await fixture("plan-limit-soon");
+    expect(r.code).toBe(1);
+    const info = r.lines.find((m) => m.type === "rate_limit_event").rate_limit_info;
+    expect(info.status).toBe("rejected");
+    expect(Math.abs(info.resetsAt - (Math.floor(Date.now() / 1000) + 3600))).toBeLessThan(10);
+  });
+
   test("plan-limit-no-reset has no resetsAt", async () => {
     const r = await fixture("plan-limit-no-reset");
     expect(r.lines.find((m) => m.type === "rate_limit_event").rate_limit_info.resetsAt).toBeUndefined();

@@ -329,7 +329,9 @@ function expandStep(step, ctx, opts, startMs) {
     return withRateLimit([assistant(ctx, [{ type: "text", text }]), finalResult(ctx, startMs, { text, structured })]);
   }
   if (step.planLimit !== undefined) {
-    const resetsAt = step.planLimit.resetsAt ?? null;
+    // "+3600" = an hour from now (Unix seconds), so tests don't go stale; a number is used as is.
+    const r = step.planLimit.resetsAt;
+    const resetsAt = typeof r === "string" && /^\+\d+$/.test(r) ? Math.floor(Date.now() / 1000) + Number(r.slice(1)) : r ?? null;
     const text = step.planLimit.text ?? (resetsAt ? "You've hit your limit · resets 6pm (UTC)" : "You've hit your limit");
     ctx.rateLimitSent = true;
     return [
