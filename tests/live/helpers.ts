@@ -6,7 +6,7 @@
 // folder, so the tests can see the real tool log (which searches ran, which
 // pages were opened) without trusting the server's own parsing. The recordings
 // stay in /tmp; never commit them (they are unscrubbed).
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -57,7 +57,9 @@ export type LiveServer = {
   url: string;
   check(name: string, body: Record<string, unknown>, match: (stdin: string) => boolean): Promise<CheckOutcome>;
   claudeRuns(): number;
-  stop(): Promise<string>;
+  /** Stops the server, kills any Claude Code process still alive (and names it), and
+   * deletes the unscrubbed recordings unless FC_LIVE_KEEP=1. */
+  stop(): Promise<{ log: string; orphans: number[] }>;
 };
 
 export async function startLiveServer(): Promise<LiveServer> {
@@ -70,7 +72,9 @@ export async function startLiveServer(): Promise<LiveServer> {
     `#!/bin/bash
 # Records one Claude Code run (stdin, stdout) and runs the installed claude unchanged.
 # exec keeps claude as this PID, so the server's SIGTERM/SIGKILL reach it directly.
-case "$1" in -p) ;; *) exec ${JSON.stringify(REAL_CLAUDE)} "$@" ;; esac
+# Everything but \`claude auth status\` (the /health probe) is recorded, so the budget
+# guard over-counts rather than misses a run if the server's argv ever changes.
+case "$1" in auth) exec ${JSON.stringify(REAL_CLAUDE)} "$@" ;; esac
 exec ${JSON.stringify(REAL_CLAUDE)} "$@" < <(/usr/bin/tee ${JSON.stringify(rec)}/$$.in) > >(/usr/bin/tee ${JSON.stringify(rec)}/$$.out)
 `,
   );
@@ -137,43 +141,88 @@ exec ${JSON.stringify(REAL_CLAUDE)} "$@" < <(/usr/bin/tee ${JSON.stringify(rec)}
         return { pid, stdin: readFileSync(join(rec, f), "utf8"), lines };
       });
 
+  // The budget guard fails closed. Each check reserves its worst case (2 runs: one
+  // retry, #32) synchronously before its POST, so concurrent checks can't all pass on
+  // the same count; and a check that got 202 but whose run the recorder didn't see
+  // halts the suite, because a blind guard would stop counting.
+  let reserved = 0;
+  let halted = "";
+
   return {
     url,
     claudeRuns: () => readRuns().length,
     async check(name, body, match) {
-      // Worst case this check starts 2 runs (one retry). Refuse before going over.
-      if (readRuns().length + 2 > MAX_CLAUDE_RUNS) throw new Error(`live budget: over ${MAX_CLAUDE_RUNS} Claude Code runs`);
-      const t0 = Date.now();
-      const res = await fetch(`${url}/checks`, { method: "POST", headers: H, body: JSON.stringify(body) });
-      const json = (await res.json()) as any;
-      if (res.status !== 202) {
-        return { name, status: res.status, events: [], error: json.error, seconds: 0, log: [], runs: [] };
+      if (halted) throw new Error(halted);
+      if (readRuns().length + reserved + 2 > MAX_CLAUDE_RUNS) {
+        halted = `live budget: another check could go over ${MAX_CLAUDE_RUNS} Claude Code runs`;
+        throw new Error(halted);
       }
-      const id = json.checkId as string;
-      const stream = await fetch(`${url}/checks/${id}/events`, { headers: H });
-      const events = parseSse(await stream.text());
-      const last = events.at(-1);
-      // Let the recorder's tee flush after claude exits.
-      await Bun.sleep(300);
-      return {
-        name,
-        status: res.status,
-        events,
-        result: last?.event === "result" ? last.data : undefined,
-        error: last?.event === "error" ? last.data : undefined,
-        seconds: (Date.now() - t0) / 1000,
-        log: logLines.filter((l) => l.includes(`check=${id} `)),
-        runs: readRuns().filter((r) => match(r.stdin)),
-      };
+      reserved += 2;
+      try {
+        return await runCheck(name, body, match);
+      } finally {
+        reserved -= 2;
+      }
     },
     async stop() {
       proc.kill();
       await proc.exited;
       await ready.catch(() => {});
+      // The server has no SIGTERM handler, so a run still going is now an orphan
+      // spending plan. Recordings are named by claude's pid (the recorder execs it).
+      const orphans = readRuns()
+        .map((r) => Number(r.pid))
+        .filter((pid) => {
+          try {
+            process.kill(pid, 0);
+          } catch {
+            return false;
+          }
+          // Only if it's still our recorded claude (pids get reused).
+          const cmd = Bun.spawnSync(["ps", "-o", "args=", "-p", String(pid)]).stdout.toString();
+          if (!cmd.includes(REAL_CLAUDE)) return false;
+          process.kill(pid, "SIGKILL");
+          return true;
+        });
+      if (process.env.FC_LIVE_KEEP !== "1") rmSync(dir, { recursive: true, force: true });
       // The server never logs the key, but make sure before anything prints this.
-      return logLines.join("\n").split(key).join("[key]");
+      return { log: logLines.join("\n").split(key).join("[key]"), orphans };
     },
   };
+
+  async function runCheck(
+    name: string,
+    body: Record<string, unknown>,
+    match: (stdin: string) => boolean,
+  ): Promise<CheckOutcome> {
+    const t0 = Date.now();
+    const res = await fetch(`${url}/checks`, { method: "POST", headers: H, body: JSON.stringify(body) });
+    const json = (await res.json()) as any;
+    if (res.status !== 202) {
+      return { name, status: res.status, events: [], error: json.error, seconds: 0, log: [], runs: [] };
+    }
+    const id = json.checkId as string;
+    const stream = await fetch(`${url}/checks/${id}/events`, { headers: H });
+    const events = parseSse(await stream.text());
+    const last = events.at(-1);
+    // Let the recorder's tee flush after claude exits.
+    await Bun.sleep(300);
+    const runs = readRuns().filter((r) => match(r.stdin));
+    if (runs.length === 0) {
+      halted = `live budget guard is blind: ${name} got 202 but the recorder saw no Claude Code run for it`;
+      throw new Error(halted);
+    }
+    return {
+      name,
+      status: res.status,
+      events,
+      result: last?.event === "result" ? last.data : undefined,
+      error: last?.event === "error" ? last.data : undefined,
+      seconds: (Date.now() - t0) / 1000,
+      log: logLines.filter((l) => l.includes(`check=${id} `)),
+      runs,
+    };
+  }
 }
 
 export function parseSse(text: string): SseEvent[] {

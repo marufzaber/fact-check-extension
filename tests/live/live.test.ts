@@ -84,7 +84,8 @@ beforeAll(async () => {
 }, 15 * 60_000);
 
 afterAll(async () => {
-  const log = server ? await server.stop() : "";
+  const total = server?.claudeRuns() ?? 0;
+  const { log, orphans } = server ? await server.stop() : { log: "", orphans: [] as number[] };
   // A short report for the acceptance map: no page content, no stream.
   const report = CASES.map((c) => {
     const o = out.get(c.name);
@@ -104,7 +105,8 @@ afterAll(async () => {
   });
   const file = `/tmp/fc-live-report-${Date.now()}.json`;
   writeFileSync(file, JSON.stringify({ report, serverLog: log.split("\n").filter((l) => !l.includes("listening")) }, null, 2));
-  console.log(`live report: ${file}; Claude Code runs: ${server?.claudeRuns()}`);
+  console.log(`live report: ${file}; Claude Code runs: ${total}`);
+  if (orphans.length) throw new Error(`Claude Code still ran after the suite (killed): pids ${orphans.join(", ")}`);
 });
 
 const get = (name: string): CheckOutcome => {
