@@ -4,7 +4,7 @@ For the owner of a fact-check server. It takes about 5 minutes. You need Google 
 
 ## 1. Download the extension
 
-1. Open the latest release: <https://github.com/marufzaber/fact-check-extension/releases/latest>
+1. Open the latest release: <https://github.com/marufzaber/fact-check-extension/releases/latest>. (Connoisseur will tell you when the first release, v0.1.0, is published. Until then this page shows "Not found".)
 2. Under **Assets**, click **fact-check-extension.zip** to download it.
 3. Unzip it: double-click the file on a Mac, or right-click it → **Extract All** on Windows.
 4. Move the unzipped **fact-check-extension** folder somewhere you won't delete it, such as your Documents folder. Chrome loads the extension from this folder every time it starts.
@@ -15,17 +15,19 @@ For the owner of a fact-check server. It takes about 5 minutes. You need Google 
 2. Turn on **Developer mode** (the switch at the top right).
 3. Click **Load unpacked** (top left).
 4. Select the **fact-check-extension** folder from step 1 and click **Select** (or **Open**).
-5. **Fact Check** now appears in the list. Click the puzzle-piece icon 🧩 next to the address bar, then the pin 📌 next to Fact Check, so it stays in the toolbar.
+5. **Fact Check** now appears in the list. It has no toolbar button: you use it from the right-click menu.
 
 Chrome may show a "Disable developer mode extensions" notice now and then. Click the ✕ to keep it. This is normal for extensions not installed from the Chrome Web Store.
 
 ## 3. Connect it to your server
 
-1. Right-click the Fact Check icon in the toolbar → **Options**. The settings page opens in a new tab.
+1. Open Settings in one of two ways. The settings page opens in a new tab.
+   - Select any text on a web page → right-click → **Fact Check**. The side panel says *"Set up the server address and access key in Settings"*: click **Settings**.
+   - Or go to `chrome://extensions` → **Fact Check** → **Details** → **Extension options**.
 2. **Server address:** `https://factcheck.ai-bangla-techno-song.isomux.app`
 3. **Access key:** paste the key you saved in your password manager.
-4. Click **Save**. Chrome asks for permission once. The message says it's *needed only to download an image you right-click; the extension never reads pages*. Click **Allow**.
-   - If you click **Deny**, the extension still works for text. Image checks then work only on sites that allow the download.
+4. Click **Save**. Chrome asks to **"Read and change all your data on all websites"**. That's Chrome's standard wording. The note under the Save button explains why: it's needed only to download an image you right-click, and the extension never reads pages. Click **Allow**.
+   - If you click **Deny**, the settings page shows *"Chrome needs your permission to reach this server"*. Click its **Allow** button (this one is for your server only). Text checks then work. Image checks work only on sites that allow the download.
 5. Click **Test connection**. You should see **Connected**.
 
 | If you see | Do this |
@@ -34,6 +36,8 @@ Chrome may show a "Disable developer mode extensions" notice now and then. Click
 | Can't reach your fact-check server | Check the address starts with `https://`. If it's right, the server may be down: tell Connoisseur in Isomux. |
 | The server's Claude sign-in needs renewing | Tell Connoisseur in Isomux. |
 | Too many wrong access keys — try again in 10 minutes | Wait 10 minutes, then try again with the right key. |
+| Chrome needs your permission to reach this server | Click **Allow** next to it. |
+| Something went wrong — try again | Try the check once more. If it happens again, tell Connoisseur in Isomux. |
 
 ## 4. Check something
 
@@ -75,7 +79,7 @@ Try these to see each kind of result. Paste the text into any page you can selec
 
 ## Updating
 
-The server updates itself. For a new extension version, download the new zip from the releases page, unzip it **over the same folder**, then click the ↻ (reload) button on Fact Check in `chrome://extensions`. Your settings stay.
+The server updates itself. For a new extension version: download the new zip from the releases page, **delete everything inside** your fact-check-extension folder, unzip the new version into that same folder, then click the ↻ (reload) button on Fact Check in `chrome://extensions`. Your settings stay.
 
 ## Removing
 
