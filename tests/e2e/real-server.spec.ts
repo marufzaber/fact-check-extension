@@ -96,12 +96,27 @@ describe("results from the real server", () => {
   test("Checking…, live steps, then the result in SPEC order (#3, #7, #8, #9)", async () => {
     const card = await panel.checkText(fx("success"));
     expect(await card.locator(".status").textContent()).toBe("Checking…");
-    const steps = new Set<string>();
-    while (!(await card.evaluate((el) => el.classList.contains("done")))) {
-      const t = (await card.locator(".step").textContent().catch(() => null)) ?? "";
-      if (t) steps.add(t);
-      await panel.page.waitForTimeout(20);
-    }
+    // Record every step text in the page itself (a MutationObserver), not by polling:
+    // under load a 20 ms poll missed the short "Searching: …" step.
+    const steps = new Set<string>(
+      await card.evaluate(
+        (el) =>
+          new Promise<string[]>((resolve) => {
+            const seen: string[] = [];
+            const look = () => {
+              const t = el.querySelector(".step")?.textContent ?? "";
+              if (t && !seen.includes(t)) seen.push(t);
+              if (el.classList.contains("done")) {
+                obs.disconnect();
+                resolve(seen);
+              }
+            };
+            const obs = new MutationObserver(look);
+            obs.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+            look();
+          }),
+      ),
+    );
     expect([...steps].some((s) => s.startsWith("Searching: "))).toBe(true);
     expect(steps.size).toBeGreaterThan(1);
     const order = await card.evaluate((el) => Array.from(el.children, (c) => c.className));
@@ -174,9 +189,23 @@ describe("results from the real server", () => {
   });
 });
 
+describe("harness", () => {
+  test("serverRequestsDuring sees a normal check's requests (so the 'nothing sent' tests can fail)", async () => {
+    let card!: Awaited<ReturnType<Panel["checkText"]>>;
+    const sent = await serverRequestsDuring(async () => {
+      card = await panel.checkText(fx("success"));
+      await panel.waitForState(card, "done");
+    });
+    expect(sent).toContain("POST /checks");
+    expect(sent.some((r) => /^GET \/checks\/[^/]+\/events$/.test(r))).toBe(true);
+  });
+});
+
 describe("images", () => {
   test("an image check: the server saves it, Claude reads that file, the card shows the claim (#6, #19)", async () => {
     const before = server.runs().length;
+    // An image has no selection, so the fixture marker rides in the title; the
+    // run.fixture check below fails loudly if titles ever stop reaching Claude.
     const card = await panel.checkImage(`${images.url}quote.png`, { title: "A quote card fake-fixture:image" });
     await panel.waitForState(card, "done");
     expect(await card.locator(".claim .summary").first().textContent()).toContain("10%");
@@ -271,6 +300,9 @@ describe("several checks, cancel, close", () => {
       expect(server.runs().length).toBe(before + 3);
     } finally {
       for (const c of slow) await c.locator(".cancel").click().catch(() => {});
+      // The panel's own count drops a moment after the server's slots: wait for the cards,
+      // or the next test could still see "3 checks are already running".
+      for (const c of slow) await panel.waitForState(c, "cancelled").catch(() => {});
     }
   });
 });
@@ -331,6 +363,8 @@ describe("settings and the access key", () => {
     expect(Object.keys(stored).sort()).toEqual(["accessKey", "serverUrl"]);
   });
 
+  // Each wrong-key request counts toward the server's lockout of 127.0.0.1 (#41: 10 a
+  // minute → 429 for 10 minutes, for every later test in this file). This file sends 2.
   test("a wrong key: the card says so, and no Claude Code run starts (#25)", async () => {
     const before = server.runs().length;
     await panel.setSettings(server.url, "wrong-key-".padEnd(43, "x"));
