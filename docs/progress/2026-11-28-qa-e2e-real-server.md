@@ -1,0 +1,1 @@
+2026-11-28 · QA Tester · T3.1: extension e2e against the real server with the fake Claude (`tests/e2e/real-server*.spec.ts`, `tests/e2e/helpers/server.ts`): 29 tests, #3–#10, #12, #13, #16–#33 (rendering and process checks); acceptance map updated (21 pass, 7 partial).
