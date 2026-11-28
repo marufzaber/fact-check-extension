@@ -67,10 +67,11 @@ Each item passes or fails as written.
 1. Selecting text on any normal web page and right-clicking shows a menu item **Fact Check**.
 2. Right-clicking an image shows **Fact Check image**. Right-clicking anywhere with no selection and no image shows neither item.
 3. Choosing either item opens the side panel within 1 second, with a new card in a "Checking…" state.
-*Characters are counted as Unicode code points after trimming spaces at both ends, the same way in the extension and on the server. Counts are shown with thousands separators ("5,231").*
-
 4. A selection under 15 characters shows *"Select a full sentence or claim to check"* and sends nothing to the server.
 5. A selection over 5,000 characters shows *"Selection too long (N / 5,000 characters) — select a smaller part"* with the real count, and sends nothing.
+
+   *Characters are counted as Unicode code points after trimming spaces at both ends, the same way in the extension and on the server. Counts are shown with thousands separators ("5,231").*
+
 6. An image over 5 MB, or one the extension can't download, shows *"Can't read this image — try a screenshot"* and sends nothing.
 
 **Progress and results**

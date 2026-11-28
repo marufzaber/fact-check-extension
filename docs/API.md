@@ -47,7 +47,7 @@ Starts a check. Body:
 ### `GET /checks/:id/events`
 A Server-Sent Events stream (`text/event-stream`). **The extension must read it with `fetch()` plus a stream reader, not `EventSource`**, because `EventSource` can't send the `Authorization` header.
 
-A heartbeat comment (`: ping`) is sent every 15 s. Events:
+A heartbeat comment (`: ping`) is sent every 15 s. Each new subscriber first gets every event already sent for that check, in order, then the live ones. If the check has already ended, the stream replays everything, including the final `result` or `error`, and closes. Events:
 
 ```
 event: progress
@@ -134,6 +134,6 @@ data: {"code":"plan_limit","message":"…","resetsAt":"…"}
 4. A claim whose sources include both `supports` and `contradicts` can't be `correct` or `incorrect`. If the model says it is, change it to `partly_correct` (#17).
 5. Every `sourceIds` entry refers to an existing source. Sources no claim uses are removed.
 6. A `not_checkable` claim has `sourceIds: []`.
-7. Rules 3 and 4 run first. Then, if `overall.verdict` is `correct` or `incorrect` but no claim is `correct` or `incorrect`, `overall.verdict` becomes `cant_verify_yet` (#16, #17).
+7. The rules run in the order 3, 4, then 7. After 3 and 4, if `overall.verdict` is `correct` or `incorrect` but no claim is `correct` or `incorrect`, `overall.verdict` becomes `cant_verify_yet` (#16, #17).
 
 **Closing the stream cancels the check.** If the client disconnects from `GET /checks/:id/events` before the result, the server cancels that check as if `POST /checks/:id/cancel` had been called (#22). A check with no stream connected within 30 s of `POST /checks` is cancelled too.
