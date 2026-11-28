@@ -10,6 +10,7 @@ node_modules/
 *.key
 secrets/
 coverage/
+.deploy.lock
 
 # built extension zip (make package)
 /dist/

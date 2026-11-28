@@ -50,3 +50,24 @@ Done on 2026-11-28. The steps are kept here so they can be repeated, for example
 ## Certificate renewal
 
 Isomux renews the box's wildcard certificate with its own `isomux-certificate-renew` timer, into `/etc/isomux/tls/`. Both the office blocks and ours load those same files in the same Caddy process, so whatever makes Caddy pick up the renewed certificate for the office covers `factcheck.…` too. The certificate in use on 2026-11-28 is valid until 2027-02-07.
+
+## Continuous deploy (T1.6, SPEC #38)
+
+1. A merge to `main` runs CI. When the run finishes, GitHub sends a `workflow_run` webhook (added by Owner under the repo's Settings → Webhooks, Workflow runs only) to the Isomux webhook **`fact-check-deploy`**.
+2. That webhook checks GitHub's signature and wakes **SWE One** only when all of these hold: `action: completed`, this repository, workflow `CI`, triggered by a `push`, on `main`, `conclusion: success`. A PR's run, a failed run, another branch or a fork does nothing (tested with dry runs).
+3. SWE One runs `bash ~/fc/deploy/server/deploy.sh <head_sha>`. The script copies itself first, because it checks out a new version of its own file. The payload is outside data, so the script trusts none of it:
+   - it deploys only a full 40-character sha that is on `origin/main`, newer than what's running, and has all 3 CI checks green according to GitHub's API;
+   - one deploy runs at a time (a `flock` lock); an older or already-running commit is skipped.
+4. It checks out the commit in `~/fc/deploy`, runs `bun install --frozen-lockfile --production`, restarts the app, and polls `http://127.0.0.1:21000/health` with the key for up to 30 s, expecting `{"ok":true,"claude":"ready"}`.
+   - It uses the **local** address, not the public one: there, a stranger's wrong keys can't lock out the box and fake a failure.
+   - The public address is checked too (it should answer `401` without a key), but only as a warning.
+5. If the install, the restart or the health check fails, it **rolls back** to the previous commit (checkout, install, restart) and checks again. Tokens reach `curl` on stdin, never in its arguments, so `ps` never shows them.
+
+| Exit code | Meaning | What SWE One does |
+|---|---|---|
+| 0 | deployed, or nothing to do | — |
+| 1 | refused (not on main, not green, not a sha) | — |
+| 2 | rolled back | tells Connoisseur and Owner |
+| 3 | the rollback failed too (install, restart or health) | pages Owner |
+
+Tests: `server/test/deploy-script.test.ts` runs the real script against a throwaway repo: refusals, deploy, skip, rollback after a failed health check, install or restart, a failed rollback, the lock, the key never appearing in the output, and neither token appearing in `curl`'s arguments.
