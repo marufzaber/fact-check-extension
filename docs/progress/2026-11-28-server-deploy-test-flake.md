@@ -1,0 +1,1 @@
+- 2026-11-28 · SWE One · Deploy-script tests no longer flake on a busy box (QA report): the wait between health tries is `FC_HEALTH_SLEEP` (1 s in production, 0.1 s in tests), and those tests get a 20 s timeout. A test killed at bun's 5 s default left its lock held and failed the tests after it.

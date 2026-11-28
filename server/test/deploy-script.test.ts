@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +65,7 @@ async function deploy(sha: string, env: Record<string, string> = {}) {
       FC_HEALTH_URL: `http://127.0.0.1:${stub.port}/health`,
       FC_PUBLIC_URL: `http://127.0.0.1:${stub.port}/public`,
       FC_HEALTH_TRIES: "2",
+      FC_HEALTH_SLEEP: "0.1",
       FC_RESTART_CMD: "true",
       FC_RESTART_URL: `http://127.0.0.1:${stub.port}/restart`, // never the real Isomux API
       FC_INSTALL_CMD: "true",
@@ -77,6 +78,11 @@ async function deploy(sha: string, env: Record<string, string> = {}) {
   const [out, err, code] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text(), r.exited]);
   return { code, out: out + err, head: sh(`git -C ${dir} rev-parse HEAD`) };
 }
+
+// Each test runs the real script (git, a stub install, health tries), which is slow on a
+// busy box. A test killed at bun's 5 s default would leave its lock held by children and
+// fail the tests after it (QA flake report), so give every test room.
+setDefaultTimeout(20_000);
 
 describe("server/deploy.sh (#38)", () => {
   test("refuses anything that isn't a green commit on main", async () => {
