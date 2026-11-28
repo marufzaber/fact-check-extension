@@ -33,7 +33,7 @@ Let the owner fact-check any text or image on any website in two clicks: select 
 - Confidence level (**High / Medium / Low**) on the overall verdict and on each claim.
 - Overall verdict plus a per-claim breakdown, at most **5 claims** per check ("Checked 5 of 8 claims" when more are found).
 - Input in any language; **the output is always in English** (labels, explanation, claim summaries). Sources can be in any language.
-- Context sent with each check: the selected text (or image), the page address, the page title and today's date. **The page address is cut to its scheme, host and path**: no query (`?…`), no fragment (`#…`), no user name or password. Email addresses in the address or title are replaced with `[email]`. Share links and mail URLs often carry tokens. *(Clarified 2026-11-28, QA Q14.)*
+- Context sent with each check: the selected text (or image), the page address, the page title and today's date. **The page address is cut to its scheme, host and path**: no query (`?…`), no fragment (`#…`), no user name or password. Email addresses in the address or title are replaced with `[email]`. A local file (`file:`) is sent as its file name only; any other non-web address (`data:`, `blob:`…) as its scheme only. Share links and mail URLs often carry tokens. *(Clarified 2026-11-28, QA Q14.)*
 - Selection limits: at least 15 characters, at most 5,000 characters. Images up to 5 MB.
 - Sources: Claude chooses and judges the sources itself, with no fixed ranking. Each shows the site name, page title, publish date (when known) and a clickable link.
 - A small private service on the owner's Isomux server (`ai-bangla-techno-song.isomux.app`) that runs unmodified Claude Code, signed in with the owner's subscription.
