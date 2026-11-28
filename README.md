@@ -36,7 +36,7 @@ Some built-in honesty rules:
 
 You need a Claude Pro or Max plan, a Linux server where you can run Claude Code (for example an [Isomux](https://isomux.com) box), and Google Chrome on a computer.
 
-Step-by-step setup guide: *coming with Phase A (`docs/INSTALL.md`).*
+Using the extension: [docs/INSTALL.md](docs/INSTALL.md). Setting up your own server: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Development
 
