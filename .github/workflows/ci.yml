@@ -1,6 +1,7 @@
-# CI for a public repo (SPEC #34–#37). Rules (CLAUDE.md):
-# - pull_request and pushes to main only; never pull_request_target.
+# CI for a public repo (SPEC #34–#37, #39). Rules (CLAUDE.md):
+# - pull_request, pushes to main and v* tags only; never pull_request_target.
 # - read-only token; no secrets, ever; real Claude never runs here.
+#   Exception: the tag-only `release` job may write releases.
 # - every action pinned to a full commit SHA.
 name: CI
 
@@ -8,6 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -71,3 +73,72 @@ jobs:
       # Not --all: another branch's history must not fail this run.
       - name: Scan every commit
         run: ./gitleaks git --redact --verbose --no-banner --exit-code 1 --log-opts="HEAD" .
+
+  # Every green build of main or a v* tag: the extension zip (SPEC #39).
+  package:
+    name: package extension zip
+    needs: [check, e2e, secret-scan]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: make package
+      - name: Check the checksum
+        run: cd dist && sha256sum -c fact-check-extension.zip.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fact-check-extension
+          path: |
+            dist/fact-check-extension.zip
+            dist/fact-check-extension.zip.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+  # v* tags only: attach the exact zip the package job built to a GitHub Release.
+  # The only job with write access, and only to releases (CLAUDE.md exception).
+  release:
+    name: attach zip to the release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fact-check-extension
+          path: dist
+      - name: Check the checksum
+        run: cd dist && sha256sum -c fact-check-extension.zip.sha256
+      # Only a tag on a commit that is on main gets a release.
+      - name: Refuse a tag that isn't on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          status=$(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which isn't on main (compare: $status). No release."
+            exit 1
+          fi
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # --clobber replaces the release's zip and .sha256 with this build's.
+            gh release upload "$TAG" dist/fact-check-extension.zip dist/fact-check-extension.zip.sha256 --clobber
+          else
+            gh release create "$TAG" dist/fact-check-extension.zip dist/fact-check-extension.zip.sha256 \
+              --verify-tag --title "Fact Check $TAG" \
+              --notes "Unzip fact-check-extension.zip, then in Chrome open chrome://extensions, turn on Developer mode, choose Load unpacked and pick the unzipped folder. Check the download with: sha256sum -c fact-check-extension.zip.sha256"
+          fi
