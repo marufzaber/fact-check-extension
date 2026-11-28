@@ -102,8 +102,9 @@ export function redactEmails(s: string): string {
 }
 
 /**
- * The page address as context for Claude: scheme, host and path only. No query,
- * fragment or user name and password, which often carry tokens. "" when unusable.
+ * The page address as context for Claude (API.md): http(s) → scheme, host and path only
+ * (no query, fragment or user name and password, which often carry tokens); a file: page
+ * → its file name only; any other scheme → the scheme alone. "" when unusable.
  */
 export function cleanPageUrl(raw: string): string {
   let u: URL;
@@ -117,8 +118,12 @@ export function cleanPageUrl(raw: string): string {
     const name = u.pathname.split("/").filter(Boolean).pop();
     return redactEmails(name ? `file:///…/${name}` : "file:///").slice(0, MAX_URL);
   }
-  const host = u.host ? `//${u.host}` : "";
-  return redactEmails(`${u.protocol}${host}${u.pathname}`).slice(0, MAX_URL);
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    // Any other kind of address (data:, blob:, about:, chrome-extension:…): its scheme only.
+    // The rest can hold page content, ids or names.
+    return u.protocol;
+  }
+  return redactEmails(`${u.protocol}//${u.host}${u.pathname}`).slice(0, MAX_URL);
 }
 
 export function cleanPageTitle(raw: string): string {
