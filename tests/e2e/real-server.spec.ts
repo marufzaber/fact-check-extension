@@ -167,11 +167,12 @@ describe("results from the real server", () => {
     expect(heads[1]).toStartWith("❔");
   });
 
-  test("sources on both sides: both shown, the claim ⚠️, the overall ❔ (#17)", async () => {
+  // API.md rule 7 (#42): the overall verdict comes from the claims by the table; one ⚠️ claim → ⚠️.
+  test("sources on both sides: both shown, the claim ⚠️, the overall ⚠️ (#17, #9)", async () => {
     const card = await panel.checkText(fx("disagreement", "Drinking coffee reduces the risk of heart disease."));
     await panel.waitForState(card, "done");
     expect(await card.locator(".claim .claim-head").first().textContent()).toStartWith("⚠️");
-    expect((await card.locator(".verdict").textContent())!.startsWith("❔")).toBe(true);
+    expect((await card.locator(".verdict").textContent())!.startsWith("⚠️")).toBe(true);
     const metas = await card.locator(".source-meta").allTextContents();
     expect(metas.some((m) => m.includes("Supports"))).toBe(true);
     expect(metas.some((m) => m.includes("Contradicts"))).toBe(true);
