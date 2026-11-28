@@ -40,7 +40,7 @@ Starts a check. Body:
 }
 ```
 
-- The server re-applies the `pageUrl` and `pageTitle` cleaning, and accepts `""`, non-http(s) addresses (a `file:` page is sent as `file:///…/<file name>` only, never its folders, which can hold the computer's user name) and long addresses. It cuts `pageUrl` to 2,048 characters and `pageTitle` to 300 instead of refusing them, so a valid selection never fails because of its page. The prompt tells Claude that the page address and title are context only: never search for them word for word.
+- The server re-applies the `pageUrl` and `pageTitle` cleaning, and accepts `""`, non-http(s) addresses (a `file:` page is sent as `file:///…/<file name>` only, never its folders, which can hold the computer's user name; any other non-http(s) address, such as `data:`, `blob:`, `javascript:`, `about:` or `chrome-extension:`, is sent as its scheme only, e.g. `data:`) and long addresses. It cuts `pageUrl` to 2,048 characters and `pageTitle` to 300 instead of refusing them, so a valid selection never fails because of its page. The prompt tells Claude that the page address and title are context only: never search for them word for word.
 - `202 {"checkId":"c_01J…"}`
 - `400` codes: `invalid_input`, `text_too_short`, `text_too_long`, `image_too_large`, `image_unsupported`. The server checks limits again, even though the extension checks them first (#4–6).
 - `429 too_many_running`: 3 checks are already running (#33).

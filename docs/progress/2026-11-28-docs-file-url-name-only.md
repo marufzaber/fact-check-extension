@@ -1,0 +1,1 @@
+2026-11-28 · Connoisseur · Page addresses that aren't http(s): a file: page is sent as file:///…/<file name> only (folders can contain the OS user name, raised by SWE Two); any other scheme (data:, blob:, javascript:…) as the scheme only (QA's note on #9). Both reduce data sent.
