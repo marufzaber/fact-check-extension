@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+body { margin: 0; padding: 12px; }
+header { display: flex; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 16px; margin: 0 0 12px; }
+#empty { color: GrayText; }
+#empty[hidden] { display: none; }
+.card { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.card .preview { color: GrayText; font-size: 12px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.card .status { font-weight: 600; margin: 0; }
+.card.error .status { color: #b3261e; }
+@media (prefers-color-scheme: dark) { .card.error .status { color: #f2b8b5; } }

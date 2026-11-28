@@ -35,7 +35,7 @@ Each task is small enough for one agent session and has its own **check**. The o
 
 ## Milestone 2: Extension against a mock server (SWE Two; can start right after T0.2)
 
-- [ ] **T2.1 · Skeleton.** Manifest V3, the right-click items, opening the side panel, a settings page with Test connection. #1 #2 #3 #24 #26 #27.
+- [x] **T2.1 · Skeleton.** Manifest V3, the right-click items, opening the side panel, a settings page with Test connection. #1 #2 #3 #24 #26 #27.
   *Check:* loads unpacked in Chrome with no errors; Test connection shows "Connected" and the wrong-key message against the mock.
 - [ ] **T2.2 · Local checks and images.** Length limits, image download with the 5 MB limit, page address, title and local time. #4 #5 #6.
   *Check:* nothing is sent in the too-short, too-long and big-image cases.
