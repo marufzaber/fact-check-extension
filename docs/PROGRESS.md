@@ -21,3 +21,4 @@ Newest first. One line per decision or finished task: date, who, what, why.
 - 2026-11-28 · Connoisseur · Licence: MIT (Owner's choice).
 - 2026-11-28 · Connoisseur · Settled QA's scope questions on the acceptance map: characters are code points, counts use thousands separators, more than 5 claims are truncated, both-sides claims become partly_correct, an overall verdict with no ✅/❌ claim left becomes ❔, and closing the panel cancels running checks.
 - 2026-11-28 · Connoisseur · Q14: page address cut to scheme + host + path, and emails redacted in address and title, both in the extension and on the server. The server accepts empty, non-http(s) and long page fields (trimmed, not refused). CLAUDE.md now says which spec changes need Owner.
+- 2026-11-28 · Connoisseur · file: pages are sent as file:///…/<file name> only (no folders, which can contain the OS user name). Raised by SWE Two; it reduces data sent.
