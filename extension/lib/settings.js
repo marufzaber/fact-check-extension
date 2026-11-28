@@ -61,3 +61,12 @@ export async function loadSettings(area) {
 export async function saveSettings(area, settings) {
   await area.set({ serverUrl: settings.serverUrl, accessKey: settings.accessKey });
 }
+
+// Host access for downloading right-clicked images, which live on any host
+// (decision A, docs/PROGRESS.md). Optional: asked once, on Save.
+export const IMAGE_ORIGINS = Object.freeze(["https://*/*", "http://*/*"]);
+
+/** What Save asks Chrome for, in one prompt: the server, and image downloads. */
+export function saveRequestOrigins(serverUrl) {
+  return [originPattern(serverUrl), ...IMAGE_ORIGINS];
+}

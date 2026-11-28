@@ -1,6 +1,10 @@
 // User-facing wording. Strings marked SPEC are copied exactly from SPEC.md §4.
 
 export const MESSAGES = Object.freeze({
+  // SPEC #4
+  tooShort: "Select a full sentence or claim to check",
+  // SPEC #6
+  badImage: "Can't read this image — try a screenshot",
   // SPEC #26
   setupNeeded: "Set up the server address and access key in Settings",
   // SPEC #29
@@ -22,7 +26,14 @@ export const MESSAGES = Object.freeze({
   // Always shown with an "Allow" button that asks Chrome again.
   permissionDenied: "Chrome needs your permission to reach this server",
   saved: "Saved",
+  // Beside Save, which also asks for image-download access (decision A).
+  imageAccessNote: "Needed only to download an image you right-click. The extension never reads pages.",
   // Card states.
   checking: "Checking…",
   testing: "Testing…",
 });
+
+/** SPEC #5, with the real count. */
+export function tooLongMessage(count) {
+  return `Selection too long (${count.toLocaleString("en-US")} / 5,000 characters) — select a smaller part`;
+}

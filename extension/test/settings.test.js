@@ -4,7 +4,9 @@ import {
   isConfigured,
   loadSettings,
   normalizeServerUrl,
+  IMAGE_ORIGINS,
   originPattern,
+  saveRequestOrigins,
   saveSettings,
   SETTINGS_KEYS,
   validateSettings,
@@ -93,4 +95,9 @@ describe("storage", () => {
     expect(Object.keys(area.data).sort()).toEqual([...SETTINGS_KEYS].sort());
     expect(await loadSettings(area)).toEqual({ serverUrl: "https://a.example", accessKey: "k1" });
   });
+});
+
+test("Save asks for the server and image downloads in one request", () => {
+  expect(saveRequestOrigins("https://fc.example.com/api")).toEqual(["https://fc.example.com/*", ...IMAGE_ORIGINS]);
+  expect(IMAGE_ORIGINS).toEqual(["https://*/*", "http://*/*"]);
 });

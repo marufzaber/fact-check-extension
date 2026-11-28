@@ -1,7 +1,8 @@
 // Side panel. State lives only in this page, so closing the panel forgets every
 // card (SPEC #22).
 
-import { initialCard } from "../lib/cards.js";
+import { errorCard, initialCard } from "../lib/cards.js";
+import { buildCheckRequest } from "../lib/request.js";
 import { loadSettings } from "../lib/settings.js";
 
 const cardsEl = document.getElementById("cards");
@@ -14,8 +15,8 @@ function openSettings(event) {
   chrome.runtime.openOptionsPage();
 }
 
-function render(card) {
-  const el = document.createElement("article");
+function render(card, el = document.createElement("article")) {
+  el.replaceChildren();
   el.className = `card ${card.state}`;
   el.dataset.cardId = card.id;
 
@@ -44,10 +45,21 @@ async function takePending() {
   const checks = await chrome.runtime.sendMessage({ type: "take-pending", windowId: await windowId });
   if (!Array.isArray(checks) || checks.length === 0) return;
   const settings = await loadSettings(chrome.storage.local);
-  for (const check of checks) {
-    cardsEl.prepend(render(initialCard(check, settings))); // newest on top
-  }
   emptyEl.hidden = true;
+  for (const check of checks) start(check, settings);
+}
+
+async function start(check, settings) {
+  const card = initialCard(check, settings);
+  const el = render(card);
+  cardsEl.prepend(el); // newest on top
+  if (card.state !== "checking") return;
+  const req = await buildCheckRequest(check);
+  if (!req.ok) {
+    render(errorCard(card, req.message), el); // nothing is sent (#4–#6)
+    return;
+  }
+  // T2.3 sends req.body to the server and streams the progress into this card.
 }
 
 chrome.runtime.onMessage.addListener((msg, sender) => {

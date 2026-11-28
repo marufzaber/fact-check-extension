@@ -3,13 +3,14 @@
 
 import { testConnection } from "../lib/health.js";
 import { MESSAGES } from "../lib/messages.js";
-import { loadSettings, originPattern, saveSettings, validateSettings } from "../lib/settings.js";
+import { loadSettings, originPattern, saveRequestOrigins, saveSettings, validateSettings } from "../lib/settings.js";
 
 const form = document.getElementById("form");
 const urlInput = document.getElementById("serverUrl");
 const keyInput = document.getElementById("accessKey");
 const statusEl = document.getElementById("status");
 const allowBtn = document.getElementById("allow");
+document.getElementById("image-access-note").textContent = MESSAGES.imageAccessNote;
 
 function show(message, kind) {
   statusEl.textContent = message;
@@ -37,13 +38,15 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const v = readForm();
   if (!v.ok) return show(v.error, "fail");
-  // Nothing async before the request, so the click still counts as a user gesture.
-  const granted = await requestAccess(v.settings.serverUrl);
-  // Save either way; without access, offer "Allow" instead of failing silently.
+  // One prompt for the server and image downloads. Nothing async before it, so
+  // the click still counts as a user gesture. Declining still saves; images
+  // then download only from hosts that allow it, else show the #6 message.
+  await chrome.permissions.request({ origins: saveRequestOrigins(v.settings.serverUrl) });
   await saveSettings(chrome.storage.local, v.settings);
   urlInput.value = v.settings.serverUrl;
-  if (granted) show(MESSAGES.saved, "ok");
-  else showNeedsPermission();
+  const serverOk = await chrome.permissions.contains({ origins: [originPattern(v.settings.serverUrl)] });
+  if (serverOk) show(MESSAGES.saved, "ok");
+  else showNeedsPermission(); // "Allow" asks for the server only
 });
 
 document.getElementById("test").addEventListener("click", async () => {
