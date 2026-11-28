@@ -88,7 +88,7 @@ export async function start(env: Record<string, string | undefined> = process.en
     idleTimeout: 60,
     fetch: (req, srv) => app(req, srv.requestIP(req)?.address),
   });
-  console.log(`fact-check server listening on port ${server.port}`);
+  console.log(`fact-check server listening on port ${server.port} (access key from ${config.accessKeySource})`);
   return {
     server,
     runner,

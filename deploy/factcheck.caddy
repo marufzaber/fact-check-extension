@@ -1,7 +1,7 @@
 # Fact Check server (github.com/marufzaber/fact-check-extension). Added by Owner; not managed by the Isomux installer.
 factcheck.ai-bangla-techno-song.isomux.app {
 	tls /etc/isomux/tls/cert.pem /etc/isomux/tls/key.pem
-	reverse_proxy 127.0.0.1:APP_PORT {
+	reverse_proxy 127.0.0.1:21000 {
 		# The server counts wrong keys per address (#41): send it the real client address, never a client-supplied one.
 		header_up X-Forwarded-For {remote_host}
 	}

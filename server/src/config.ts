@@ -1,10 +1,13 @@
 import { homedir } from "node:os";
+import { loadOrCreateKeyFile } from "./access-key.ts";
 import { join } from "node:path";
 
 export interface ServerConfig {
   port: number;
-  /** The private access key. Arrives as the Isomux app secret FC_ACCESS_KEY. Never log it. */
+  /** The private access key: FC_ACCESS_KEY, or the key file the server made. Never log it. */
   accessKey: string;
+  /** Where the key came from, for the start-up log (never the key itself). */
+  accessKeySource: string;
   /** Path of the `claude` executable. Tests point this at tests/fake-claude/claude. */
   claudePath: string;
   /** CLAUDE_CONFIG_DIR for Claude Code runs (holds Owner's sign-in). See docs/SPIKE-T0.1.md. */
@@ -23,14 +26,24 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`PORT must be an integer from 0 to 65535`);
   }
-  const accessKey = env.FC_ACCESS_KEY ?? "";
+  let accessKey = env.FC_ACCESS_KEY ?? "";
+  let accessKeySource = "FC_ACCESS_KEY";
+  const keyFile = env.FC_ACCESS_KEY_FILE || (env.ISOMUX_APP_DATA_DIR ? join(env.ISOMUX_APP_DATA_DIR, "access-key") : "");
+  if (!accessKey && keyFile) {
+    const { key, created } = loadOrCreateKeyFile(keyFile);
+    accessKey = key;
+    accessKeySource = `${created ? "new key file" : "key file"} ${keyFile}`;
+  }
   if (accessKey.length < MIN_ACCESS_KEY_LENGTH) {
     // Never echo the value.
-    throw new Error(`FC_ACCESS_KEY must be set and at least ${MIN_ACCESS_KEY_LENGTH} characters long`);
+    throw new Error(
+      `FC_ACCESS_KEY (or the key file) must hold a key of at least ${MIN_ACCESS_KEY_LENGTH} characters; set FC_ACCESS_KEY, FC_ACCESS_KEY_FILE or ISOMUX_APP_DATA_DIR`,
+    );
   }
   return {
     port,
     accessKey,
+    accessKeySource,
     claudePath: env.CLAUDE_PATH || "claude",
     claudeConfigDir: env.FC_CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"),
     checkTimeoutMs: positiveInt(env.FC_CHECK_TIMEOUT_MS, 120_000, "FC_CHECK_TIMEOUT_MS"),

@@ -7,6 +7,7 @@ describe("loadConfig", () => {
     expect(loadConfig({ FC_ACCESS_KEY: TEST_KEY, HOME: "/home/x" })).toEqual({
       port: 8787,
       accessKey: TEST_KEY,
+      accessKeySource: "FC_ACCESS_KEY",
       claudePath: "claude",
       claudeConfigDir: "/home/x/.claude",
       checkTimeoutMs: 120_000,
@@ -37,7 +38,7 @@ describe("loadConfig", () => {
   });
 
   test("refuses to start without a long enough access key, without echoing it", () => {
-    expect(() => loadConfig({})).toThrow("FC_ACCESS_KEY");
+    expect(() => loadConfig({ HOME: "/h" })).toThrow("FC_ACCESS_KEY");
     let message = "";
     try {
       loadConfig({ FC_ACCESS_KEY: "short-secret-value" });
