@@ -1,0 +1,1 @@
+2026-11-28 · SWE Two · Test connection (lib/health.js) now sends `credentials: "omit"` like every other extension request, so the #27 claim "every fetch uses credentials: omit" holds literally (cross-origin requests sent no cookies before either).

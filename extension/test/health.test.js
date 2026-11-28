@@ -32,6 +32,7 @@ describe("testConnection with a fake fetch", () => {
     expect(r).toEqual({ ok: true, message: MESSAGES.connected });
     expect(seen.url).toBe("https://a.example/health");
     expect(seen.init.headers.Authorization).toBe("Bearer k1");
+    expect(seen.init.credentials).toBe("omit");
   });
 
   test("network failure → unreachable", async () => {

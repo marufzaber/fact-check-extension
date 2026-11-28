@@ -30,6 +30,7 @@ export async function testConnection(settings, opts = {}) {
       res = await doFetch(settings.serverUrl + "/health", {
         method: "GET",
         headers: { Authorization: "Bearer " + settings.accessKey },
+        credentials: "omit", // like every other request: only the key, never cookies
         signal: ctrl.signal,
         cache: "no-store",
       });
