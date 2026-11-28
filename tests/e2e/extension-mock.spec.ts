@@ -50,6 +50,8 @@ describe("check cards against the mock", () => {
     expect(order).toEqual(["preview", "verdict", "confidence", "explanation", "section", "claims", "section", "sources"]);
     expect(await card.locator(".verdict").textContent()).toBe("✅Correct");
     expect(await card.locator(".confidence").first().textContent()).toBe("Confidence: High");
+    // Readable at a glance: Chrome's 75% default for extension pages must not shrink the main text.
+    expect(await card.locator(".explanation").evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
     const claim = card.locator(".claim").first();
     expect(await claim.locator(".claim-head").textContent()).toBe("✅Correct · High");
     expect(await claim.locator(".summary").textContent()).toBe("The Padma Bridge is 6.15 km long");

@@ -1,6 +1,6 @@
 // The mock must follow docs/API.md, or the extension is built against the wrong thing.
 import { afterEach, describe, expect, test } from "bun:test";
-import { base64DecodedSize, createMockServer, validate } from "../dev/mock-server.ts";
+import { base64DecodedSize, createMockServer, resultFor, SCENARIOS, validate } from "../dev/mock-server.ts";
 
 const KEY = "test-key";
 let mock: ReturnType<typeof createMockServer>;
@@ -36,6 +36,26 @@ async function readEvents(id: string) {
       return { event: ev!.slice(7), data: JSON.parse(data!.slice(6)) };
     });
 }
+
+// Every result the mock can send must be one the real server could send (API.md rules 1, 3–6).
+test.each([...SCENARIOS])("[mock:%s] result follows the API.md rules", (scenario) => {
+  const r = resultFor(scenario) as any;
+  expect(r.claims.length).toBeGreaterThanOrEqual(1);
+  expect(r.claims.length).toBeLessThanOrEqual(5);
+  expect(r.claimsFound).toBeGreaterThanOrEqual(r.claims.length);
+  const byId = new Map(r.sources.map((s: any) => [s.id, s]));
+  for (const c of r.claims) {
+    for (const id of c.sourceIds) expect(byId.has(id)).toBe(true); // rule 5
+    const stances = new Set(c.sourceIds.map((id: string) => (byId.get(id) as any).stance));
+    const decisive = c.verdict === "correct" || c.verdict === "incorrect";
+    if (decisive) expect(c.sourceIds.length).toBeGreaterThan(0); // rule 3
+    if (decisive) expect(stances.has("supports") && stances.has("contradicts")).toBe(false); // rule 4 (#17)
+    if (c.verdict === "not_checkable") expect(c.sourceIds).toEqual([]); // rule 6
+    expect(c.notCheckableType === null).toBe(c.verdict !== "not_checkable");
+  }
+  const used = new Set(r.claims.flatMap((c: any) => c.sourceIds));
+  for (const s of r.sources) expect(used.has(s.id)).toBe(true); // rule 5: no unused sources
+});
 
 describe("auth", () => {
   test("health with the key", async () => {
@@ -127,6 +147,12 @@ describe("event stream", () => {
     expect(events.map((e) => e.event)).toEqual(["progress", "progress", "progress", "progress", "result"]);
     expect(events.slice(0, 4).map((e) => e.data.step)).toEqual(["finding_claims", "searching", "reading", "writing"]);
     expect(events[4]!.data.overall.verdict).toBe("correct");
+  });
+
+  test("defaultScenario applies to checks without a marker", async () => {
+    start({ defaultScenario: "demo" });
+    const events = await readEvents(await startCheck("Just learned the Eiffel Tower is 330 m tall"));
+    expect(events.at(-1)!.data.claims).toHaveLength(3);
   });
 
   test("multi: 5 claims of 8 found", async () => {
