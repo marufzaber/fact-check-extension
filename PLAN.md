@@ -8,7 +8,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* findings and exact flags written in `docs/PROGRESS.md`; a sample stream log with the real search and fetch events saved under `tests/fixtures/real/`, with nothing secret in it. **If the app can't use Owner's plan, stop and tell Connoisseur.**
 - [x] **T0.2 · SWE One · Repo scaffold.** `server/` (Bun + TypeScript), an empty `extension/` with `manifest.json`, a `Makefile` with `check` (all non-live tests, plus a type check) and `live`.
   *Check:* `make check` passes on a fresh clone.
-- [ ] **T0.3 · QA Tester · Acceptance map.** `tests/ACCEPTANCE.md`: one row for each of #1–#41, giving the test type (unit / server-integration / extension-e2e / live / manual), the test file and its status.
+- [x] **T0.3 · QA Tester · Acceptance map.** `tests/ACCEPTANCE.md`: one row for each of #1–#41, giving the test type (unit / server-integration / extension-e2e / live / manual), the test file and its status.
   *Check:* all 41 rows present; Connoisseur has read it.
 - [ ] **T0.4 · QA Tester · Fake Claude.** `tests/fake-claude/claude`, a stand-in executable the server can run in place of the real `claude`. It replays a fixture chosen by an environment variable: success, multi-claim, not checkable, plan limit, signed out, invalid output, slow (hangs), and invented source.
   *Check:* each fixture runs and exits as described; documented in `tests/fake-claude/README.md`.
