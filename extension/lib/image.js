@@ -5,9 +5,15 @@
 
 import { MAX_IMAGE_BYTES } from "./limits.js";
 
+// 15 s to get an answer, then 15 s of silence while the body downloads: a slow
+// but steady connection can fetch the full 5 MB, and a stalled one fails within
+// 15 s. A 60 s total backstop stops a host that drips bytes forever (5 MB in
+// 60 s needs ~0.7 Mbit/s). Cancel on the card ends it at once (opts.signal).
 export const IMAGE_TIMEOUT_MS = 15_000;
+export const IMAGE_TOTAL_MS = 60_000;
 
 export class ImageError extends Error {
+  // reason: "too_large" | "unsupported" | "unreachable" | "cancelled"
   constructor(reason) {
     super(reason);
     this.name = "ImageError";
@@ -44,23 +50,34 @@ export function toBase64(bytes) {
   return btoa(bin);
 }
 
-/** Reads a response body, stopping as soon as it passes the limit. */
-async function readCapped(res, limit) {
+/**
+ * Reads a response body, stopping as soon as it passes the limit. Calls onBytes
+ * each time data arrives, and gives up (unreachable) if signal aborts.
+ */
+async function readCapped(res, limit, signal, onBytes) {
   const declared = Number(res.headers.get("Content-Length"));
   if (declared > limit) throw new ImageError("too_large");
   if (!res.body) return new Uint8Array(await res.arrayBuffer());
   const reader = res.body.getReader();
+  const stop = () => reader.cancel().catch(() => {});
+  signal.addEventListener("abort", stop);
   const parts = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > limit) {
-      reader.cancel().catch(() => {});
-      throw new ImageError("too_large");
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw new ImageError("unreachable"); // stalled: never a cut-off image
+      if (done) break;
+      onBytes();
+      size += value.length;
+      if (size > limit) {
+        stop();
+        throw new ImageError("too_large");
+      }
+      parts.push(value);
     }
-    parts.push(value);
+  } finally {
+    signal.removeEventListener("abort", stop);
   }
   const out = new Uint8Array(size);
   let off = 0;
@@ -77,10 +94,21 @@ async function readCapped(res, limit) {
  * @returns {Promise<{mediaType: string, dataBase64: string}>}
  */
 export async function downloadImage(srcUrl, opts = {}) {
+  if (opts.signal?.aborted) throw new ImageError("cancelled");
   const doFetch = opts.fetch ?? globalThis.fetch;
   const limit = opts.maxBytes ?? MAX_IMAGE_BYTES;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? IMAGE_TIMEOUT_MS);
+  const stallMs = opts.timeoutMs ?? IMAGE_TIMEOUT_MS;
+  let timer;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctrl.abort(), stallMs);
+  };
+  arm();
+  const total = setTimeout(() => ctrl.abort(), opts.totalMs ?? IMAGE_TOTAL_MS);
+  const cancel = () => ctrl.abort();
+  opts.signal?.addEventListener("abort", cancel);
+  const cancelled = () => opts.signal?.aborted === true;
   try {
     let url;
     try {
@@ -99,13 +127,14 @@ export async function downloadImage(srcUrl, opts = {}) {
         signal: ctrl.signal,
       });
     } catch {
-      throw new ImageError("unreachable");
+      throw new ImageError(cancelled() ? "cancelled" : "unreachable");
     }
     if (!res.ok || (res.url && !isHttp(res.url))) throw new ImageError("unreachable");
     let bytes;
     try {
-      bytes = await readCapped(res, limit);
+      bytes = await readCapped(res, limit, ctrl.signal, arm);
     } catch (e) {
+      if (cancelled()) throw new ImageError("cancelled");
       throw e instanceof ImageError ? e : new ImageError("unreachable");
     }
     const mediaType = sniffMediaType(bytes);
@@ -113,5 +142,7 @@ export async function downloadImage(srcUrl, opts = {}) {
     return { mediaType, dataBase64: toBase64(bytes) };
   } finally {
     clearTimeout(timer);
+    clearTimeout(total);
+    opts.signal?.removeEventListener("abort", cancel);
   }
 }

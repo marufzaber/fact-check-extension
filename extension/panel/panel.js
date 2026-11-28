@@ -48,7 +48,7 @@ async function start(check, settings) {
   const stepEl = () => el.querySelector(".step");
 
   try {
-    const req = await buildCheckRequest(check);
+    const req = await buildCheckRequest(check, { signal: ctrl.signal }); // Cancel also stops an image download
     if (ctrl.signal.aborted) return renderMessage(el, card, { state: "cancelled", message: MESSAGES.cancelled });
     if (!req.ok) return renderMessage(el, card, { state: "error", message: req.message }); // nothing sent (#4–#6)
     if (inFlight >= MAX_RUNNING) return renderMessage(el, card, { state: "error", message: MESSAGES.tooManyRunning }); // #33: starts nothing
