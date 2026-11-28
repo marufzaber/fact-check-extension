@@ -1,6 +1,6 @@
 // The mock must follow docs/API.md, or the extension is built against the wrong thing.
 import { afterEach, describe, expect, test } from "bun:test";
-import { createMockServer, validate } from "../dev/mock-server.ts";
+import { base64DecodedSize, createMockServer, validate } from "../dev/mock-server.ts";
 
 const KEY = "test-key";
 let mock: ReturnType<typeof createMockServer>;
@@ -91,6 +91,12 @@ describe("POST /checks validation", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as any).error.code).toBe("image_too_large");
     expect(validate(img(5 * 1024 * 1024))).toBeNull();
+  });
+
+  test("base64DecodedSize matches the real decoded size, without decoding", () => {
+    for (const n of [0, 1, 2, 3, 4, 5, 1000, 5 * 1024 * 1024 + 1]) {
+      expect(base64DecodedSize(Buffer.alloc(n).toString("base64"))).toBe(n);
+    }
   });
 
   test("text_too_long message has the real count with a thousands separator", async () => {

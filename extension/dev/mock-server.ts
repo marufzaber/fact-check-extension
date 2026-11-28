@@ -43,6 +43,14 @@ type Scenario = (typeof SCENARIOS)[number];
 
 const MEDIA_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_BODY_BYTES = 8 * 1024 * 1024; // same as the server
+
+/** Decoded size from the base64 length, without decoding (like the server). */
+export function base64DecodedSize(b64: string): number {
+  const s = b64.replace(/\s+/g, "");
+  const pad = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  return Math.floor((s.length * 3) / 4) - pad;
+}
 
 type Check = {
   id: string;
@@ -173,7 +181,7 @@ export function validate(body: any): Response | null {
       return apiError(400, "invalid_input", "Missing image.");
     }
     if (!MEDIA_TYPES.has(img.mediaType)) return apiError(400, "image_unsupported", "Can't read this image — try a screenshot");
-    if (Buffer.from(img.dataBase64, "base64").length > MAX_IMAGE_BYTES) {
+    if (base64DecodedSize(img.dataBase64) > MAX_IMAGE_BYTES) {
       return apiError(400, "image_too_large", "Can't read this image — try a screenshot");
     }
     return null;
@@ -329,6 +337,7 @@ export function createMockServer(opts: MockOptions = {}) {
     port: opts.port ?? 8787,
     hostname: opts.hostname ?? "127.0.0.1",
     idleTimeout: 0,
+    maxRequestBodySize: MAX_BODY_BYTES,
     async fetch(req, srv) {
       const path = new URL(req.url).pathname;
       const res = await handle(req, srv.requestIP(req)?.address ?? "unknown");

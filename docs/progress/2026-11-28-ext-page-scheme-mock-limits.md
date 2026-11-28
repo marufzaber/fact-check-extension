@@ -1,0 +1,1 @@
+2026-11-28 · SWE Two · Page addresses that aren't http(s) or file: are sent as their scheme only (QA's note on #9, which reduces data sent). The mock checks the image size from the base64 length before decoding and limits bodies to 8 MB, like the server (SWE One's #29).
