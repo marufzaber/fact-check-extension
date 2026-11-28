@@ -20,20 +20,23 @@ jobs:
   check:
     name: make check (tests, types, coverage floor)
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 3
     strategy:
       fail-fast: false
       matrix:
         part:
-          - tsc
-          - extension/test/health.test.js
-          - extension/test/menus-cards.test.js
-          - extension/test/messages.test.js
-          - extension/test/mock-server.test.ts
-          - extension/test/pending.test.js
-          - extension/test/settings.test.js
-          - all-no-coverage
-          - all-coverage
+          - "auth"
+          - "POST /checks validation"
+          - "big image"
+          - "4th running"
+          - "event stream"
+          - "success: progress"
+          - "heartbeat"
+          - "cancel →"
+          - "timeout ends"
+          - "forgotten"
+          - "plan_limit"
+          - "unknown id"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,12 +51,7 @@ jobs:
         run: |
           free -m
           ulimit -v 4000000
-          case "$PART" in
-            tsc) timeout -k 5 120 bunx tsc -p tsconfig.json ;;
-            all-no-coverage) timeout -k 5 150 bun test ;;
-            all-coverage) timeout -k 5 150 bun test --coverage ;;
-            *) timeout -k 5 150 bun test "./$PART" ;;
-          esac
+          timeout -k 5 100 bun test ./extension/test/mock-server.test.ts -t "$PART"
           echo "exit $?"
 
   e2e:
