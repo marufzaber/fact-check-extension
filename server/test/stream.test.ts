@@ -100,7 +100,11 @@ describe("synthetic messages", () => {
     const rejected = (resetsAt?: number) => ({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt } });
     let s = new ClaudeStream();
     s.push(rejected(1795874400));
-    expect(s.outcome(1)).toEqual({ kind: "plan_limit", resetsAt: "2026-11-28T14:00:00.000Z" });
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    expect(s.outcome(1, now)).toEqual({ kind: "plan_limit", resetsAt: "2026-11-28T14:00:00.000Z" });
+    // Not believable: in the past, or more than 7 days ahead (QA #20 c).
+    expect(s.outcome(1, Date.parse("2026-11-28T15:00:00Z"))).toEqual({ kind: "plan_limit" });
+    expect(s.outcome(1, now - 8 * 24 * 3600 * 1000)).toEqual({ kind: "plan_limit" });
     s = new ClaudeStream();
     s.push(rejected());
     expect(s.outcome(1)).toEqual({ kind: "plan_limit" });

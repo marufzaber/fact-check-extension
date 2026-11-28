@@ -4,7 +4,8 @@ import { createApp, MAX_BODY_BYTES } from "./app.ts";
 import { CheckRunner } from "./checks.ts";
 import { loadConfig } from "./config.ts";
 import { EgressProxy } from "./egress-proxy.ts";
-import { cachedStatus, claudeAuthStatus } from "./health.ts";
+import { join } from "node:path";
+import { cachedStatus, claudeAuthStatus, SignInWatch, type ClaudeStatus } from "./health.ts";
 
 /**
  * Everything that is this box: every interface address, the whole /64 of each
@@ -62,9 +63,15 @@ export async function start(env: Record<string, string | undefined> = process.en
     },
   });
   await proxy.listen();
-  const claudeStatus = cachedStatus(() => claudeAuthStatus(config, opts.claudeExtraEnv));
+  const authStatus = cachedStatus(() => claudeAuthStatus(config, opts.claudeExtraEnv));
+  const signIn = new SignInWatch(join(config.claudeConfigDir, ".credentials.json"));
+  const claudeStatus = async (): Promise<ClaudeStatus> => (signIn.stillSignedOut() ? "signed_out" : authStatus());
   const runner = new CheckRunner({
-    onSignedOut: () => claudeStatus.invalidate(),
+    onSignedOut: () => {
+      signIn.signedOut();
+      authStatus.invalidate();
+    },
+    onSignedIn: () => signIn.working(),
     claudePath: config.claudePath,
     claudeConfigDir: config.claudeConfigDir,
     proxyUrl: proxy.url,

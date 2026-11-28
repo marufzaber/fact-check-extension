@@ -88,3 +88,40 @@ test("a check that finds Claude Code signed out makes the next /health say so at
     await app.stop();
   }
 });
+
+test("a sign-out a check ran into sticks, even if auth status still says logged in, until the credentials change or a check works (QA #20 b)", async () => {
+  const { mkdtempSync, writeFileSync, utimesSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const cfg = mkdtempSync(`${tmpdir()}/claude-cfg-`);
+  const creds = `${cfg}/.credentials.json`;
+  writeFileSync(creds, "{}");
+  const extra: Record<string, string> = { FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_FIXTURE: "signed-out" };
+  const app = await start({ ...env(), FC_CLAUDE_CONFIG_DIR: cfg }, { claudeExtraEnv: extra });
+  const base = `http://127.0.0.1:${app.server.port}`;
+  const health = async () => ((await (await fetch(`${base}/health`, { headers: auth() })).json()) as { claude: string }).claude;
+  const runCheck = async () => {
+    const res = await fetch(`${base}/checks`, {
+      method: "POST",
+      headers: { ...auth(), "content-type": "application/json" },
+      body: JSON.stringify({ kind: "text", text: "Russia is the largest country by area.", ...ctx }),
+    });
+    const { checkId } = (await res.json()) as { checkId: string };
+    return (await fetch(`${base}/checks/${checkId}/events`, { headers: auth() })).text();
+  };
+  try {
+    expect(await health()).toBe("ready"); // auth status says logged in (FAKE_CLAUDE_AUTH unset)
+    expect(await runCheck()).toContain('"code":"claude_signed_out"');
+    expect(await health()).toBe("signed_out"); // sticky, although auth status still says logged in
+    expect(await health()).toBe("signed_out");
+    utimesSync(creds, new Date(), new Date(Date.now() + 5000)); // Owner renews the sign-in
+    expect(await health()).toBe("ready");
+
+    expect(await runCheck()).toContain('"code":"claude_signed_out"');
+    expect(await health()).toBe("signed_out");
+    extra.FAKE_CLAUDE_FIXTURE = "success"; // a later check works
+    expect(await runCheck()).toContain("event: result");
+    expect(await health()).toBe("ready");
+  } finally {
+    await app.stop();
+  }
+});

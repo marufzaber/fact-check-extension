@@ -50,9 +50,13 @@ function text(v: unknown, what: string, max: number): string {
   return (v as string).replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-/** Letters in non-Latin scripts, as a share of all letters. */
+/**
+ * Letters in non-Latin scripts, as a share of all letters. Quoted or bracketed
+ * words are left out, so quoting the original wording ("পদ্মা সেতু") stays English.
+ */
 export function nonLatinShare(s: string): number {
-  const letters = s.match(/\p{L}/gu) ?? [];
+  const unquoted = s.replace(/"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»|\([^)]*\)/g, " ");
+  const letters = unquoted.match(/\p{L}/gu) ?? [];
   if (letters.length === 0) return 0;
   const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
   return (letters.length - latin) / letters.length;
@@ -136,7 +140,13 @@ function build(raw: unknown, toolLog: ReadonlySet<string>): Result {
   }
 
   need(raw.sources === undefined || Array.isArray(raw.sources), "sources must be a list");
-  const logged = new Set([...toolLog].map(normalizeUrl).filter((u): u is string => u !== null));
+  // Normalised form → the URL exactly as Claude Code got or opened it. The panel shows that one,
+  // never the model's spelling (which could carry "user@host" tricks or http:// instead of https://).
+  const logged = new Map<string, string>();
+  for (const u of toolLog) {
+    const n = normalizeUrl(u);
+    if (n !== null && !logged.has(n)) logged.set(n, u);
+  }
   const sources: Source[] = [];
   const seen = new Set<string>();
   for (const [i, s] of ((raw.sources as unknown[] | undefined) ?? []).entries()) {
@@ -148,8 +158,8 @@ function build(raw: unknown, toolLog: ReadonlySet<string>): Result {
     seen.add(s.id as string);
     // Rule 3: only links Claude actually got from a search or opened in this check.
     const norm = normalizeUrl(s.url as string);
-    if (norm === null || !logged.has(norm)) continue;
-    const url = (s.url as string).trim();
+    const url = norm === null ? undefined : logged.get(norm);
+    if (url === undefined) continue;
     sources.push({
       id: s.id as string,
       url,

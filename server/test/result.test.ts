@@ -98,6 +98,12 @@ describe("rule 2: English (#11)", () => {
     expect(fine.claims[0]?.summary).toContain("Padma");
   });
 
+  test("quoting the original wording stays English", () => {
+    const r = ok(reply({ claims: [claim("correct", ["s1"], { summary: 'The post says "পদ্মা সেতু" is 6.15 km long.', reason: "Its name (পদ্মা সেতু) matches “পদ্মা বহুমুখী সেতু” in sources." })] }));
+    expect(r.claims[0]?.summary).toContain("পদ্মা");
+    expect(bad(reply({ claims: [claim("correct", ["s1"], { summary: "পদ্মা সেতু ৬.১৫ কিলোমিটার লম্বা, বলছে পোস্ট" })] }))).toContain("English");
+  });
+
   test("nonLatinShare", () => {
     expect(nonLatinShare("Hello")).toBe(0);
     expect(nonLatinShare("123 !?")).toBe(0);
@@ -130,6 +136,13 @@ describe("rule 3: only links from this check's tool log (#16)", () => {
     expect(urls("https://news.test/p?id=1")).toBe(1);
     expect(urls("javascript:alert(1)")).toBe(0);
     expect(urls("not a url")).toBe(0);
+  });
+
+  test("the link shown is the tool log's spelling, never the model's (QA #18 a)", () => {
+    const log = new Set(["https://en.wikipedia.org/wiki/Russia"]);
+    const shown = (url: string) => ok(reply({ sources: [src("s1", url)] }), log).sources[0]?.url;
+    expect(shown("http://EN.wikipedia.org/wiki/Russia/#x")).toBe("https://en.wikipedia.org/wiki/Russia");
+    expect(shown("https://evil.example@en.wikipedia.org/wiki/Russia")).toBe("https://en.wikipedia.org/wiki/Russia");
   });
 
   test("normalizeUrl", () => {

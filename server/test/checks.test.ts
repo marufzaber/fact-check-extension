@@ -131,7 +131,8 @@ describe("failures map to stream errors", () => {
   ];
   for (const [fixture, code, extra] of cases) {
     test(`${fixture} → ${code}, no retry`, async () => {
-      const { runner, fakeLog } = setup(fixture);
+      // The fixture's reset time is fixed (14:00 UTC on 2026-11-28): judge it from a fixed clock.
+      const { runner, fakeLog } = setup(fixture, { now: () => Date.parse("2026-11-28T10:00:00Z") });
       const evs = await readAll(runner.subscribe(await startId(runner)));
       const message = extra?.resetsAt ? planLimitMessage(extra.resetsAt as string) : MESSAGES[code as keyof typeof MESSAGES];
       expect(final(evs)).toEqual({ event: "error", data: { code, message, ...extra } });
@@ -139,6 +140,12 @@ describe("failures map to stream errors", () => {
       expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(1);
     });
   }
+
+  test("a fixture reset time that has already passed becomes 'try again later'", async () => {
+    const { runner } = setup("plan-limit", { now: () => Date.parse("2026-11-29T00:00:00Z") });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).data).toEqual({ code: "plan_limit", message: MESSAGES.plan_limit });
+  });
 
   test("SPEC #30/#31 wording; a sign-out found by a check is reported (so /health stops caching ready)", async () => {
     expect(planLimitMessage("2026-11-28T14:05:00.000Z")).toBe("Your Claude plan limit is reached — resets at 14:05 UTC");

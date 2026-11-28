@@ -55,6 +55,10 @@ export interface CheckRunnerOptions {
   log?: (line: string) => void;
   /** Called when a run finds Claude Code signed out (so /health stops caching "ready"). */
   onSignedOut?: () => void;
+  /** Called when a run gets an answer from Claude, i.e. the sign-in works. */
+  onSignedIn?: () => void;
+  /** Clock, for judging reset times; tests only. */
+  now?: () => number;
 }
 
 interface StoredEvent {
@@ -98,8 +102,8 @@ export class CheckRunner {
   private checks = new Map<string, Check>();
   /** Checks holding one of the slots: until they end AND their process has exited (#33). */
   private active = new Set<string>();
-  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut">> &
-    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut">;
+  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn">> &
+    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn">;
 
   constructor(opts: CheckRunnerOptions) {
     this.o = {
@@ -111,6 +115,7 @@ export class CheckRunner {
       heartbeatMs: 15_000,
       processResult: processReply,
       log: (line) => console.log(line),
+      now: Date.now,
       ...opts,
     };
   }
@@ -277,7 +282,7 @@ export class CheckRunner {
       this.release(check);
       return;
     }
-    this.finishAttempt(check, stream.outcome(code));
+    this.finishAttempt(check, stream.outcome(code, this.o.now()));
   }
 
   private finishAttempt(check: Check, outcome: RunOutcome): void {
@@ -292,6 +297,7 @@ export class CheckRunner {
     };
     switch (outcome.kind) {
       case "ok": {
+        this.o.onSignedIn?.();
         let r: ProcessResult;
         try {
           r = this.o.processResult(outcome.text, check.toolLog);

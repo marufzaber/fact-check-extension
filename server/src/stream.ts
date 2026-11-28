@@ -26,6 +26,7 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const MAX_DETAIL = 120;
+export const MAX_RESET_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function hostOf(url: string): string | undefined {
   try {
@@ -137,10 +138,12 @@ export class ClaudeStream {
   }
 
   /** How the run ended, once the process has exited. */
-  outcome(exitCode: number | null): RunOutcome {
+  outcome(exitCode: number | null, now = Date.now()): RunOutcome {
     if (this.rejectedResetsAt !== undefined || this.assistantError === "rate_limit" || this.result?.api_error_status === 429) {
-      const t = this.rejectedResetsAt;
-      return { kind: "plan_limit", ...(t ? { resetsAt: new Date(t * 1000).toISOString() } : {}) };
+      const t = this.rejectedResetsAt ? this.rejectedResetsAt * 1000 : 0;
+      // Only a reset time in the next 7 days is believable; otherwise say "try again later".
+      const plausible = t > now && t <= now + MAX_RESET_AHEAD_MS;
+      return { kind: "plan_limit", ...(plausible ? { resetsAt: new Date(t).toISOString() } : {}) };
     }
     if (this.assistantError === "authentication_failed" || this.result?.api_error_status === 401) {
       return { kind: "signed_out" };
