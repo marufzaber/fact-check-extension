@@ -61,6 +61,7 @@ export async function start(env: Record<string, string | undefined> = process.en
     onConnect: (host, allowed, reason) => {
       if (!allowed) console.log(`egress refused host=${host} reason=${JSON.stringify(reason)}`);
     },
+    onTimeout: (host, kind) => console.log(`egress timeout host=${host} kind=${kind}`),
   });
   await proxy.listen();
   const authStatus = cachedStatus(() => claudeAuthStatus(config, opts.claudeExtraEnv));

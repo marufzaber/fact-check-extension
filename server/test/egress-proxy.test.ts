@@ -134,6 +134,99 @@ describe("EgressProxy", () => {
   });
 });
 
+describe("EgressProxy timeouts (QA live run 2: a hung WebFetch)", () => {
+  let silent: Server; // accepts, then never says a word
+  let chatty: Server; // writes a byte every 50 ms, forever
+  let silentPort = 0;
+  let chattyPort = 0;
+  beforeAll(async () => {
+    silent = createServer(() => {});
+    chatty = createServer((s) => {
+      const t = setInterval(() => s.write("."), 50);
+      s.on("close", () => clearInterval(t));
+      s.on("error", () => {});
+    });
+    await Promise.all([silent, chatty].map((srv) => new Promise<void>((r) => srv.listen(0, "127.0.0.1", r))));
+    silentPort = (silent.address() as { port: number }).port;
+    chattyPort = (chatty.address() as { port: number }).port;
+  });
+  afterAll(() => {
+    silent.close();
+    chatty.close();
+  });
+
+  /** Opens a tunnel to `host`, then reports how it ended: closed by the proxy after how long, or still open. */
+  async function tunnel(host: string, opts: ConstructorParameters<typeof EgressProxy>[0], waitMs: number) {
+    const cuts: string[] = [];
+    const p = new EgressProxy({ resolver: async () => ["127.0.0.1"], isBlocked: () => false, ...opts, onTimeout: (h, k) => cuts.push(`${h} ${k}`) });
+    await p.listen();
+    try {
+      const out = await new Promise<{ first: string; closedAfter: number | null }>((resolve) => {
+        const s = connect(p.port, "127.0.0.1", () => s.write(`CONNECT ${host}:443 HTTP/1.1\r\n\r\n`));
+        let first = "";
+        let opened = 0;
+        s.on("data", (d) => {
+          if (!first) {
+            first = d.toString("latin1").split("\r\n")[0] ?? "";
+            opened = Date.now();
+          }
+        });
+        s.on("error", () => {});
+        s.on("close", () => resolve({ first, closedAfter: Date.now() - opened }));
+        setTimeout(() => {
+          resolve({ first, closedAfter: null });
+          s.destroy();
+        }, waitMs);
+      });
+      return { ...out, cuts };
+    } finally {
+      await p.close();
+    }
+  }
+
+  test("a web host that goes silent is cut after the idle timeout", async () => {
+    const r = await tunnel("slow.example", { upstreamPortOverride: silentPort, idleMs: 150, lifetimeMs: 5000 }, 2000);
+    expect(r.first).toBe("HTTP/1.1 200 Connection Established");
+    expect(r.closedAfter).not.toBeNull();
+    expect(r.closedAfter as number).toBeLessThan(1500);
+    expect(r.cuts).toEqual(["slow.example idle"]);
+  });
+
+  test("a web host that keeps dribbling bytes is cut after the lifetime limit", async () => {
+    const r = await tunnel("drip.example", { upstreamPortOverride: chattyPort, idleMs: 1000, lifetimeMs: 300 }, 3000);
+    expect(r.closedAfter).not.toBeNull();
+    expect(r.closedAfter as number).toBeGreaterThanOrEqual(250);
+    expect(r.closedAfter as number).toBeLessThan(1500);
+    expect(r.cuts).toEqual(["drip.example lifetime"]);
+  });
+
+  test("Claude Code's own service hosts are exempt: a quiet model stream stays open", async () => {
+    for (const host of ["api.anthropic.com", "claude.ai"]) {
+      const r = await tunnel(host, { upstreamPortOverride: silentPort, idleMs: 100, lifetimeMs: 150 }, 600);
+      expect(r).toMatchObject({ first: "HTTP/1.1 200 Connection Established", closedAfter: null, cuts: [] });
+    }
+  });
+
+  test("isServiceHost matches only those domains and their subdomains", async () => {
+    const { isServiceHost } = await import("../src/egress-proxy.ts");
+    for (const h of ["api.anthropic.com", "anthropic.com", "claude.ai", "x.claude.com"]) expect(isServiceHost(h)).toBe(true);
+    for (const h of ["evilanthropic.com", "anthropic.com.evil.test", "claude.ai.test", "notclaude.ai"]) expect(isServiceHost(h)).toBe(false);
+  });
+
+  test("an upstream that never answers the TCP handshake gets 504 after the connect timeout", async () => {
+    // 192.0.2.1 is TEST-NET-1: never routed, so the handshake hangs.
+    const cuts: string[] = [];
+    const p = new EgressProxy({ resolver: async () => ["192.0.2.1"], isBlocked: () => false, connectMs: 200, onTimeout: (h, k) => cuts.push(`${h} ${k}`) });
+    await p.listen();
+    try {
+      expect((await talk(p.port, "CONNECT void.example:443 HTTP/1.1\r\n\r\n")).split("\r\n")[0]).toBe("HTTP/1.1 504 Upstream timed out");
+      expect(cuts).toEqual(["void.example connect"]);
+    } finally {
+      await p.close();
+    }
+  });
+});
+
 describe("the box's own addresses (QA should-fix on #17)", () => {
   test("inCidr", async () => {
     const { inCidr } = await import("../src/egress-proxy.ts");

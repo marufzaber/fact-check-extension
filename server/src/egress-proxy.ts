@@ -110,7 +110,26 @@ export interface EgressProxyOptions {
   upstreamPortOverride?: number;
   /** Which addresses are refused; tests only (to tunnel to a local echo server). */
   isBlocked?: (ip: string) => boolean;
+  /** Called when a tunnel is cut by a timeout, for the server log. */
+  onTimeout?: (host: string, kind: "connect" | "idle" | "lifetime") => void;
+  /** Timeouts in ms; defaults below, overridable for tests. */
+  connectMs?: number;
+  idleMs?: number;
+  lifetimeMs?: number;
 }
+
+/**
+ * A web page that stops answering must not eat the whole check (QA live run 2: one
+ * hung WebFetch ran into the 120 s check timeout). So a tunnel to a web host is cut
+ * after this much silence, or after this long in total; WebFetch then fails and
+ * Claude moves on. Claude Code's own service hosts are exempt from both: a model
+ * reply may stream for longer than any page fetch should take.
+ */
+export const CONNECT_TIMEOUT_MS = 10_000;
+export const WEB_IDLE_TIMEOUT_MS = 20_000;
+export const WEB_LIFETIME_MS = 60_000;
+const SERVICE_HOST_RE = /(^|\.)(anthropic\.com|claude\.ai|claude\.com)$/;
+export const isServiceHost = (host: string) => SERVICE_HOST_RE.test(host);
 
 const MAX_HEADER = 8192;
 const HOST_RE = /^[a-z0-9.-]{1,253}$/i;
@@ -196,8 +215,23 @@ export class EgressProxy {
     const upstream = connect({ host: target, port: this.opts.upstreamPortOverride ?? 443 });
     this.track(upstream);
     let connected = false;
+    let lifetime: ReturnType<typeof setTimeout> | undefined;
+    const cut = (kind: "connect" | "idle" | "lifetime") => {
+      this.opts.onTimeout?.(host, kind);
+      if (!connected && !client.destroyed) refuse(504, "Upstream timed out", host);
+      else client.destroy();
+      upstream.destroy();
+    };
+    // Socket timeouts fire after inactivity, in either direction on that socket.
+    upstream.setTimeout(this.opts.connectMs ?? CONNECT_TIMEOUT_MS, () => cut("connect"));
     upstream.once("connect", () => {
       connected = true;
+      upstream.setTimeout(0);
+      upstream.removeAllListeners("timeout");
+      if (!isServiceHost(host)) {
+        upstream.setTimeout(this.opts.idleMs ?? WEB_IDLE_TIMEOUT_MS, () => cut("idle"));
+        lifetime = setTimeout(() => cut("lifetime"), this.opts.lifetimeMs ?? WEB_LIFETIME_MS);
+      }
       this.opts.onConnect?.(host, true);
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (rest.length) upstream.write(rest);
@@ -210,6 +244,9 @@ export class EgressProxy {
       else client.destroy();
     });
     client.on("close", () => upstream.destroy());
-    upstream.on("close", () => client.destroy());
+    upstream.on("close", () => {
+      clearTimeout(lifetime);
+      client.destroy();
+    });
   }
 }
