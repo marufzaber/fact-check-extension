@@ -16,7 +16,7 @@ Every agent on this project follows these rules. Read this file, `SPEC.md`, `PLA
 ## Source of truth
 - `SPEC.md` is approved by Owner. **Don't build anything outside it.** If something seems missing or wrong, message Connoisseur, who asks Owner. Don't decide scope yourself.
 - Its acceptance criteria (#1–#41) define "done". Name the criteria a change covers in its PR.
-- **Spec changes:** Owner approves anything that adds or changes behaviour Owner will see, costs money or widens what data leaves the browser. Connoisseur may settle, without asking Owner, clarifications that make an existing criterion precise or that **reduce** data sent or kept. Connoisseur records each one in the PR and in docs/PROGRESS.md.
+- **Spec changes:** Owner approves anything that adds or changes behaviour Owner will see, costs money or widens what data leaves the browser. Connoisseur may settle, without asking Owner, clarifications that make an existing criterion precise or that **reduce** data sent or kept. Connoisseur records each one in the PR and in a docs/progress/ entry.
 
 ## Git and GitHub
 - Repo: `github.com/marufzaber/fact-check-extension`. **It is public.** Anything you commit, every PR comment and every log you attach is visible to the whole world. `main` must always work, and CI must pass before a merge.
