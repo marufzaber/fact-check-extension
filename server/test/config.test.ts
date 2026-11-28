@@ -9,6 +9,8 @@ describe("loadConfig", () => {
       accessKey: TEST_KEY,
       claudePath: "claude",
       claudeConfigDir: "/home/x/.claude",
+      checkTimeoutMs: 120_000,
+      selfHosts: ["ai-bangla-techno-song.isomux.app"],
     });
   });
 
@@ -16,6 +18,16 @@ describe("loadConfig", () => {
     expect(
       loadConfig({ FC_ACCESS_KEY: TEST_KEY, PORT: "9000", CLAUDE_PATH: "/x/claude", FC_CLAUDE_CONFIG_DIR: "/cfg" }),
     ).toMatchObject({ port: 9000, claudePath: "/x/claude", claudeConfigDir: "/cfg" });
+  });
+
+  test("reads FC_CHECK_TIMEOUT_MS and FC_SELF_HOSTS", () => {
+    expect(loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_CHECK_TIMEOUT_MS: "500", FC_SELF_HOSTS: " a.test, ,b.test " })).toMatchObject({
+      checkTimeoutMs: 500,
+      selfHosts: ["a.test", "b.test"],
+    });
+    for (const v of ["0", "-5", "1.5", "x"]) {
+      expect(() => loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_CHECK_TIMEOUT_MS: v })).toThrow("FC_CHECK_TIMEOUT_MS");
+    }
   });
 
   test("rejects a bad PORT", () => {

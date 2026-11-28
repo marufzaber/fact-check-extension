@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createApp, type StartCheck } from "../src/app.ts";
+import { createApp, type Checks } from "../src/app.ts";
 import { RateLimiter } from "../src/auth.ts";
 import type { CheckInput } from "../src/validate.ts";
 import { auth, TEST_KEY } from "./helpers/keys.ts";
@@ -13,16 +13,21 @@ const PNG = readFileSync(join(import.meta.dir, "fixtures/quote.png"));
 
 function setup(opts: { claude?: "ready" | "signed_out" } = {}) {
   const started: CheckInput[] = [];
-  const startCheck: StartCheck = async (input) => {
-    started.push(input);
-    return Response.json({ checkId: "c_test" }, { status: 202 });
+  const cancelled: string[] = [];
+  const checks: Checks = {
+    start: async (input) => {
+      started.push(input);
+      return Response.json({ checkId: "c_test" }, { status: 202 });
+    },
+    cancel: (id) => (cancelled.push(id), id === "c_test"),
+    subscribe: (id) => (id === "c_test" ? new Response("event: progress\ndata: {}\n\n").body : null),
   };
   let statusCalls = 0;
   const app = createApp(config, {
-    startCheck,
+    checks,
     claudeStatus: async () => (statusCalls++, opts.claude ?? "ready"),
   });
-  return { app, started, statusCalls: () => statusCalls };
+  return { app, started, cancelled, statusCalls: () => statusCalls };
 }
 
 const post = (body: unknown, headers: Record<string, string> = auth()) =>
@@ -132,9 +137,46 @@ describe("POST /checks input checks (#4, #5, #6)", () => {
     expect(started[1]?.kind).toBe("image");
   });
 
-  test("until the runner exists (T1.2), a valid check gets 503", async () => {
+  test("without a runner, a valid check gets 503", async () => {
     const app = createApp(config, { claudeStatus: async () => "ready" });
     const res = await app(post({ kind: "text", text: "Russia is the largest country by area.", ...ctx }));
     expect(res.status).toBe(503);
+  });
+});
+
+describe("check routes", () => {
+  test("GET /checks/:id/events streams text/event-stream; unknown ids 404", async () => {
+    const { app } = setup();
+    const res = await app(get("/checks/c_test/events"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe("event: progress\ndata: {}\n\n");
+    const missing = await app(get("/checks/c_nope/events"));
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: { code: string } }).error.code).toBe("not_found");
+  });
+
+  test("POST /checks/:id/cancel → 204, unknown → 404; both need the key", async () => {
+    const { app, cancelled } = setup();
+    const cancel = (id: string, headers: Record<string, string> = auth()) => app(new Request(`http://x/checks/${id}/cancel`, { method: "POST", headers }));
+    expect((await cancel("c_test")).status).toBe(204);
+    expect((await cancel("c_nope")).status).toBe(404);
+    expect((await cancel("c_test", {})).status).toBe(401);
+    expect(cancelled).toEqual(["c_test", "c_nope"]);
+  });
+
+  test("wrong methods and malformed ids are 404", async () => {
+    const { app } = setup();
+    expect((await app(new Request("http://x/checks/c_test/events", { method: "POST", headers: auth() }))).status).toBe(404);
+    expect((await app(get("/checks/c_test/cancel"))).status).toBe(404);
+    expect((await app(get("/checks/../etc/events"))).status).toBe(404);
+    expect((await app(get("/checks/x_test/events"))).status).toBe(404);
+  });
+
+  test("without a runner, events and cancel are 404", async () => {
+    const app = createApp(config, { claudeStatus: async () => "ready" });
+    expect((await app(get("/checks/c_test/events"))).status).toBe(404);
+    expect((await app(new Request("http://x/checks/c_test/cancel", { method: "POST", headers: auth() }))).status).toBe(404);
   });
 });

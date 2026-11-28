@@ -1,0 +1,266 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CheckRunner, MESSAGES, parseJsonObject, type CheckRunnerOptions } from "../src/checks.ts";
+import type { CheckInput } from "../src/validate.ts";
+
+const FAKE = join(import.meta.dir, "../../tests/fake-claude/claude");
+const PNG = readFileSync(join(import.meta.dir, "fixtures/quote.png"));
+const ctx = { pageUrl: "https://example.com/p", pageTitle: "Example", checkedAt: "2026-11-28T14:03:00+06:00" };
+const TEXT: CheckInput = { kind: "text", text: "Russia is the largest country by area.", ...ctx };
+
+interface Ev {
+  event: string;
+  data: Record<string, unknown>;
+}
+
+const runners: CheckRunner[] = [];
+afterEach(async () => {
+  await Promise.all(runners.splice(0).map((r) => r.shutdown()));
+});
+
+function setup(fixture: string, opts: Partial<CheckRunnerOptions> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "checks-test-"));
+  const logFile = join(dir, "fake.log");
+  const lines: string[] = [];
+  const runner = new CheckRunner({
+    claudePath: FAKE,
+    claudeConfigDir: "/nonexistent/claude-config",
+    proxyUrl: "http://127.0.0.1:9",
+    log: (l) => lines.push(l),
+    ...opts,
+    extraEnv: { FAKE_CLAUDE_FIXTURE: fixture, FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_LOG: logFile, ...opts.extraEnv },
+  });
+  runners.push(runner);
+  const fakeLog = () =>
+    existsSync(logFile)
+      ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+      : [];
+  return { runner, lines, fakeLog };
+}
+
+async function startId(runner: CheckRunner, input: CheckInput = TEXT): Promise<string> {
+  const res = await runner.start(input);
+  expect(res.status).toBe(202);
+  return ((await res.json()) as { checkId: string }).checkId;
+}
+
+/** Reads a whole SSE stream into events. */
+async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]> {
+  expect(stream).not.toBeNull();
+  const text = await new Response(stream).text();
+  return text
+    .split("\n\n")
+    .filter((b) => b.startsWith("event:"))
+    .map((b) => {
+      const [e, d] = b.split("\n");
+      return { event: (e ?? "").slice(7), data: JSON.parse((d ?? "").slice(6)) };
+    });
+}
+
+const final = (evs: Ev[]) => evs[evs.length - 1] as Ev;
+const pidAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("a normal check", () => {
+  test("streams progress, then the result, then closes; folder removed; slot freed", async () => {
+    const { runner, lines, fakeLog } = setup("success");
+    const id = await startId(runner);
+    expect(id).toMatch(/^c_[A-Za-z0-9_-]{22}$/);
+    const evs = await readAll(runner.subscribe(id));
+    expect(evs[0]).toEqual({ event: "progress", data: { step: "finding_claims", detail: "Finding claims" } });
+    const steps = evs.filter((e) => e.event === "progress").map((e) => e.data.step);
+    expect(steps).toContain("searching");
+    expect(steps).toContain("reading");
+    expect(final(evs).event).toBe("result");
+    expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
+
+    const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string; argv: string[]; envNames: string[] };
+    expect(existsSync(start.cwd)).toBe(false);
+    expect(runner.runningCount).toBe(0);
+    // The selection goes on stdin only, never in argv (#28, Q9); the key never reaches Claude.
+    expect(start.stdin).toContain("<selection>\nRussia is the largest country by area.\n</selection>");
+    expect(start.argv.join(" ")).not.toContain("Russia");
+    expect(start.envNames).toContain("HTTPS_PROXY");
+    expect(start.envNames).toContain("CLAUDE_CONFIG_DIR");
+    expect(start.envNames).not.toContain("FC_ACCESS_KEY");
+    expect(start.envNames).not.toContain("NO_PROXY");
+    // One log line per tool call (Q6), with no selected text.
+    expect(lines.some((l) => /^check=c_\S+ tool=WebSearch query="/.test(l))).toBe(true);
+    expect(lines.some((l) => /^check=c_\S+ tool=WebFetch host=\S+$/.test(l))).toBe(true);
+    expect(lines.some((l) => /end outcome=result attempts=1/.test(l))).toBe(true);
+    expect(lines.join("\n")).not.toContain("largest country by area.");
+  });
+
+  test("a late subscriber gets the full replay, including the result; then the check is forgotten", async () => {
+    const { runner } = setup("success", { forgetMs: 300 });
+    const id = await startId(runner);
+    const first = await readAll(runner.subscribe(id));
+    const again = await readAll(runner.subscribe(id));
+    expect(again).toEqual(first);
+    await Bun.sleep(400);
+    expect(runner.subscribe(id)).toBeNull();
+  });
+
+  test("an image check writes image.png into the check folder and Claude reads it", async () => {
+    const { runner, fakeLog } = setup("image");
+    const id = await startId(runner, { kind: "image", image: { mediaType: "image/png", bytes: new Uint8Array(PNG) }, ...ctx });
+    const evs = await readAll(runner.subscribe(id));
+    expect(final(evs).event).toBe("result");
+    expect(evs.some((e) => e.data.step === "reading" && e.data.detail === "the image")).toBe(true);
+    const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string };
+    expect(start.stdin).toContain(join(start.cwd, "image.png"));
+    expect(existsSync(start.cwd)).toBe(false);
+  });
+});
+
+describe("failures map to stream errors", () => {
+  const cases: [string, string, Record<string, unknown>?][] = [
+    ["plan-limit", "plan_limit", { resetsAt: "2026-11-28T14:00:00.000Z" }],
+    ["plan-limit-no-reset", "plan_limit"],
+    ["signed-out", "claude_signed_out"],
+    ["signed-out-expired", "claude_signed_out"],
+  ];
+  for (const [fixture, code, extra] of cases) {
+    test(`${fixture} → ${code}, no retry`, async () => {
+      const { runner, fakeLog } = setup(fixture);
+      const evs = await readAll(runner.subscribe(await startId(runner)));
+      expect(final(evs)).toEqual({ event: "error", data: { code, message: MESSAGES[code as keyof typeof MESSAGES], ...extra } });
+      if (!extra) expect(final(evs).data.resetsAt).toBeUndefined();
+      expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(1);
+    });
+  }
+
+  test("invalid output is retried once (#32)", async () => {
+    const { runner, fakeLog, lines } = setup("invalid-output,success");
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+    expect(lines.some((l) => l.includes("retry"))).toBe(true);
+  });
+
+  test("invalid output twice → bad_model_output, no partial result", async () => {
+    const { runner, fakeLog } = setup("invalid-output");
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).data).toEqual({ code: "bad_model_output", message: MESSAGES.bad_model_output });
+    expect(evs.some((e) => e.event === "result")).toBe(false);
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+  });
+
+  test("a crash is retried once, then bad_model_output", async () => {
+    const { runner, fakeLog } = setup("crash");
+    expect(final(await readAll(runner.subscribe(await startId(runner)))).data.code).toBe("bad_model_output");
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+  });
+
+  test("claude missing → internal", async () => {
+    const { runner } = setup("success", { claudePath: "/nonexistent/claude" });
+    const id = await startId(runner);
+    expect(final(await readAll(runner.subscribe(id))).data.code).toBe("internal");
+    expect(runner.runningCount).toBe(0);
+  });
+});
+
+describe("limits, cancel and timeout", () => {
+  test("a 4th check while 3 run gets 429 and starts nothing (#33)", async () => {
+    const { runner, fakeLog } = setup("slow");
+    const ids = [await startId(runner), await startId(runner), await startId(runner)];
+    const res = await runner.start(TEXT);
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({
+      error: { code: "too_many_running", message: "3 checks are already running — wait for one to finish" },
+    });
+    await Bun.sleep(300);
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(3);
+    for (const id of ids) runner.cancel(id);
+  });
+
+  test("cancel ends the stream with cancelled at once; the process is gone within 3 s; the slot is freed (#21)", async () => {
+    const { runner, fakeLog } = setup("slow");
+    const id = await startId(runner);
+    const stream = runner.subscribe(id);
+    await Bun.sleep(300);
+    const t0 = Date.now();
+    expect(runner.cancel(id)).toBe(true);
+    const evs = await readAll(stream);
+    expect(final(evs).data).toEqual({ code: "cancelled", message: "Cancelled" });
+    const pid = (fakeLog().find((l) => l.event === "start") as { pid: number }).pid;
+    while (pidAlive(pid) && Date.now() - t0 < 3000) await Bun.sleep(20);
+    expect(pidAlive(pid)).toBe(false);
+    while (runner.runningCount > 0 && Date.now() - t0 < 3000) await Bun.sleep(20);
+    expect(runner.runningCount).toBe(0);
+    // Cancelling again, after the end, is fine; an unknown id is not.
+    expect(runner.cancel(id)).toBe(true);
+    expect(runner.cancel("c_unknown")).toBe(false);
+  });
+
+  test("a process that ignores SIGTERM gets SIGKILL after the grace period", async () => {
+    const { runner, fakeLog } = setup("slow", { killGraceMs: 300, extraEnv: { FAKE_CLAUDE_IGNORE_SIGTERM: "1" } });
+    const id = await startId(runner);
+    runner.subscribe(id);
+    await Bun.sleep(300);
+    const t0 = Date.now();
+    runner.cancel(id);
+    const pid = (fakeLog().find((l) => l.event === "start") as { pid: number }).pid;
+    while (pidAlive(pid) && Date.now() - t0 < 3000) await Bun.sleep(20);
+    expect(pidAlive(pid)).toBe(false);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(250);
+  });
+
+  test("over the time budget → timeout (#23)", async () => {
+    const { runner } = setup("slow", { timeoutMs: 400 });
+    const id = await startId(runner);
+    const evs = await readAll(runner.subscribe(id));
+    expect(final(evs).data).toEqual({ code: "timeout", message: "This check took too long — try a shorter selection" });
+  });
+
+  test("the last subscriber disconnecting cancels the check (#22)", async () => {
+    const { runner, lines } = setup("slow");
+    const id = await startId(runner);
+    const a = runner.subscribe(id) as ReadableStream<Uint8Array>;
+    const b = runner.subscribe(id) as ReadableStream<Uint8Array>;
+    const ra = a.getReader();
+    await ra.read();
+    await ra.cancel();
+    await Bun.sleep(50);
+    expect(lines.some((l) => l.includes("stream closed"))).toBe(false); // b still listens
+    const rb = b.getReader();
+    await rb.read();
+    await rb.cancel();
+    await Bun.sleep(50);
+    expect(lines.some((l) => l.includes("outcome=cancelled (stream closed)"))).toBe(true);
+  });
+
+  test("no stream within the wait → cancelled", async () => {
+    const { runner, lines } = setup("slow", { noStreamMs: 200 });
+    await startId(runner);
+    await Bun.sleep(400);
+    expect(lines.some((l) => l.includes("outcome=cancelled (no stream connected)"))).toBe(true);
+  });
+
+  test("heartbeats keep an idle stream alive", async () => {
+    const { runner } = setup("slow", { heartbeatMs: 50 });
+    const id = await startId(runner);
+    const reader = (runner.subscribe(id) as ReadableStream<Uint8Array>).getReader();
+    let text = "";
+    const t0 = Date.now();
+    while (!text.includes(": ping") && Date.now() - t0 < 2000) text += new TextDecoder().decode((await reader.read()).value);
+    expect(text).toContain(": ping\n\n");
+    runner.cancel(id);
+  });
+});
+
+describe("parseJsonObject", () => {
+  test("accepts one JSON object, fenced or not", () => {
+    expect(parseJsonObject('{"a":1}', new Set())).toEqual({ ok: true, result: { a: 1 } });
+    expect(parseJsonObject('```json\n{"a":1}\n```', new Set())).toEqual({ ok: true, result: { a: 1 } });
+    for (const t of ["prose", "[1]", "null", "```\n[]\n```"]) expect(parseJsonObject(t, new Set()).ok).toBe(false);
+  });
+});
