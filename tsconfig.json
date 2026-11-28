@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["server/**/*.ts", "tests/**/*.ts", "extension/**/*.ts", "extension/**/*.js"]
+  "include": ["server/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "extension/**/*.ts", "extension/**/*.js"]
 }

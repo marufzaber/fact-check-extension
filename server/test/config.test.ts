@@ -16,5 +16,6 @@ describe("loadConfig", () => {
   test("rejects a bad PORT", () => {
     expect(() => loadConfig({ PORT: "abc" })).toThrow("PORT");
     expect(() => loadConfig({ PORT: "70000" })).toThrow("PORT");
+    expect(() => loadConfig({ PORT: "-1" })).toThrow("PORT");
   });
 });

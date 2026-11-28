@@ -1,6 +1,6 @@
 # Fact Check
 
-<!-- CI badge: added by T0.5 -->
+[![CI](https://github.com/marufzaber/fact-check-extension/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marufzaber/fact-check-extension/actions/workflows/ci.yml)
 
 **Highlight a claim on any website, right-click, and get a verdict with sources in seconds.**
 
