@@ -50,7 +50,7 @@ SWE Two builds `extension/dev/mock-server.ts`, which follows `docs/API.md` exact
 
 - [x] **T3.1 · QA Tester · Extension e2e on the real server, with the fake Claude.** Playwright loads the unpacked extension. #1–#10, #18, #20–#33.
 - [ ] **T3.2 · QA Tester · Live suite** (`make live`, ≤ 20 real checks): Bangla post, personal claim, mixed post, Great Wall, Russia, quote-card image, a disagreement case. #11–#17, #19.
-- [ ] **T3.3 · QA Tester · Acceptance report.** Pass or fail for each of #1–#41, sent to Connoisseur.
+- [x] **T3.3 · QA Tester · Acceptance report.** Pass or fail for each of #1–#41, sent to Connoisseur.
 - [ ] **T3.4 · Connoisseur · README for the public.** Screenshots, a "Run your own copy" guide (your own server, your own Claude account), testing and security notes. #40.
 - [ ] **T3.5 · Connoisseur · Owner hand-off.** An install guide in plain words (`docs/INSTALL.md`) and a demo script of 10 minutes or less.
 
