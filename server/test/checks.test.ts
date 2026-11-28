@@ -80,6 +80,9 @@ describe("a normal check", () => {
     const steps = evs.filter((e) => e.event === "progress").map((e) => e.data.step);
     expect(steps).toContain("searching");
     expect(steps).toContain("reading");
+    // "writing" comes last, after the tools, even though the fixture starts with a preamble.
+    expect(steps[steps.length - 1]).toBe("writing");
+    expect(steps.indexOf("writing")).toBeGreaterThan(steps.lastIndexOf("searching"));
     expect(final(evs).event).toBe("result");
     expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
 
