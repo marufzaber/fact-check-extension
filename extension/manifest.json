@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Fact Check",
+  "version": "0.0.1",
+  "description": "Fact-check selected text or an image with your own Claude Code server.",
+  "minimum_chrome_version": "116"
+}
