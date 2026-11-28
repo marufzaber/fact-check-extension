@@ -112,7 +112,12 @@ export function cleanPageUrl(raw: string): string {
   } catch {
     return "";
   }
-  const host = u.host ? `//${u.host}` : u.protocol === "file:" ? "//" : "";
+  if (u.protocol === "file:") {
+    // A local file: its name only. Folders can hold the computer's user name.
+    const name = u.pathname.split("/").filter(Boolean).pop();
+    return redactEmails(name ? `file:///…/${name}` : "file:///").slice(0, MAX_URL);
+  }
+  const host = u.host ? `//${u.host}` : "";
   return redactEmails(`${u.protocol}${host}${u.pathname}`).slice(0, MAX_URL);
 }
 

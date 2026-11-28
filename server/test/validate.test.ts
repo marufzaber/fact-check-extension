@@ -99,7 +99,9 @@ describe("page context and shape", () => {
       "https://www.facebook.com/groups/1/posts/2",
     );
     expect(ok("http://x.test:8080/a").pageUrl).toBe("http://x.test:8080/a");
-    expect(ok("file:///home/me/report.pdf").pageUrl).toBe("file:///home/me/report.pdf");
+    expect(ok("file:///home/maruf/Documents/report.pdf").pageUrl).toBe("file:///…/report.pdf");
+    expect(ok("file:///C:/Users/maruf/a%20b.pdf").pageUrl).toBe("file:///…/a%20b.pdf");
+    expect(ok("file:///").pageUrl).toBe("file:///");
     expect(ok("").pageUrl).toBe("");
     expect(ok("not a url").pageUrl).toBe("");
     expect(ok(null, null)).toMatchObject({ pageUrl: "", pageTitle: "" });
