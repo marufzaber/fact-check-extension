@@ -43,18 +43,40 @@ export function createSseParser() {
 /**
  * Reads an SSE response body, calling onEvent for each event, until the body
  * ends, onEvent returns false, or signal aborts. Data is parsed as JSON; an
- * event whose data isn't JSON is passed with data null.
+ * event whose data isn't JSON is passed with data null. With idleMs, a body
+ * that sends no bytes at all (not even a ": ping") for that long is closed and
+ * an IdleError is thrown.
  */
-export async function readSse(body, signal, onEvent) {
+export class IdleError extends Error {
+  constructor() {
+    super("stream idle");
+    this.name = "IdleError";
+  }
+}
+
+export async function readSse(body, signal, opts, onEvent) {
   const reader = body.getReader();
   const stop = () => reader.cancel().catch(() => {});
   if (signal?.aborted) stop();
   signal?.addEventListener("abort", stop);
+  let idle = false;
+  let idleTimer;
+  const armIdle = () => {
+    if (!opts?.idleMs) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      idle = true;
+      stop();
+    }, opts.idleMs);
+  };
+  armIdle();
   const decoder = new TextDecoder();
   const parser = createSseParser();
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (idle) throw new IdleError();
+      armIdle();
       const text = done ? decoder.decode() + "\n\n" : decoder.decode(value, { stream: true });
       for (const e of parser.feed(text)) {
         let data = null;
@@ -66,6 +88,7 @@ export async function readSse(body, signal, onEvent) {
       if (done) return;
     }
   } finally {
+    clearTimeout(idleTimer);
     signal?.removeEventListener("abort", stop);
     reader.cancel().catch(() => {}); // close the connection once the end event is in
   }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMockServer } from "../dev/mock-server.ts";
-import { cancelCheck, startCheck, streamCheck } from "../lib/api.js";
+import { cancelCheck, CONNECT_TIMEOUT_MS, startCheck, streamCheck, uploadTimeoutMs } from "../lib/api.js";
 
 const S = { serverUrl: "https://fc.example", accessKey: "k1" };
 const body = { kind: "text", text: "Russia is the largest country by area", pageUrl: "", pageTitle: "", checkedAt: "2026-11-28T14:03:00+06:00" };
@@ -47,6 +47,12 @@ describe("startCheck", () => {
     expect((await startCheck(S, body, { fetch: hang, timeoutMs: 20 })).error.code).toBe("unreachable");
     expect((await startCheck(S, body, { fetch: () => new Promise(() => {}), timeoutMs: 20 })).error.code).toBe("unreachable");
   });
+  test("the time limit grows with the upload size (QA #32 finding 1)", () => {
+    expect(uploadTimeoutMs(300)).toBe(CONNECT_TIMEOUT_MS + 1000); // a text check: about 8 s (#29)
+    const fiveMbImage = Math.ceil((5 * 1024 * 1024 * 4) / 3) + 200; // ~6.7 MB of JSON
+    expect(uploadTimeoutMs(fiveMbImage)).toBe(CONNECT_TIMEOUT_MS + 54_000); // ~1 Mbit/s
+  });
+
   test("cancelled by the caller → cancelled", async () => {
     const ctrl = new AbortController();
     const p = startCheck(S, body, { fetch: hang, signal: ctrl.signal });
@@ -93,6 +99,14 @@ describe("streamCheck", () => {
     });
     expect((await streamCheck(S, "c", { fetch: async () => new Response(broken, { status: 200 }) })).error.code).toBe("unreachable");
   });
+  test("a stream that goes silent (no ping) ends as unreachable (QA #32 finding 2)", async () => {
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: progress\ndata: {"step":"reading"}\n\n')); } });
+    const steps = [];
+    const r = await streamCheck(S, "c", { fetch: async () => new Response(body, { status: 200 }), idleMs: 50, onProgress: (p) => steps.push(p.step) });
+    expect(r.error.code).toBe("unreachable");
+    expect(steps).toEqual(["reading"]);
+  });
+
   test("aborting closes the stream and reports cancelled", async () => {
     const ctrl = new AbortController();
     const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: progress\ndata: {"step":"reading"}\n\n')); } });

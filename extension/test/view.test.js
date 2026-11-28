@@ -68,6 +68,25 @@ describe("resultView", () => {
     expect(resultView(r).view.sources[0].title).toBe("en.wikipedia.org");
   });
 
+  test("a source with a non-http(s) link is dropped, not the whole result (QA #32 finding 3)", () => {
+    const r = resultFor("success");
+    r.sources[0].url = "javascript:alert(1)";
+    const v = resultView(r).view;
+    expect(v.sources.map((s) => s.id)).toEqual(["s2"]);
+    expect(v.claims[0]).toMatchObject({ verdict: "correct", sourceIds: ["s2"] });
+    expect(v.overall.verdict).toBe("correct");
+  });
+
+  test("a ✅ claim that loses all its sources becomes ❔, and so does a ✅ overall with no ✅/❌ claim left (API.md rules 3, 7)", () => {
+    const r = resultFor("success");
+    r.sources[0].url = "data:text/html,x";
+    r.sources[1].url = "file:///etc/passwd";
+    const v = resultView(r).view;
+    expect(v.sources).toEqual([]);
+    expect(v.claims[0]).toMatchObject({ verdict: "cant_verify_yet", icon: "❔", sourceIds: [] });
+    expect(v.overall).toMatchObject({ verdict: "cant_verify_yet", label: "Can't verify yet" });
+  });
+
   const broken = {
     "not an object": () => null,
     "unknown overall verdict": (r) => (r.overall.verdict = "true"),
@@ -80,7 +99,6 @@ describe("resultView", () => {
     "sources missing": (r) => delete r.sources,
     "duplicate source id": (r) => (r.sources[1].id = "s1"),
     "unknown stance": (r) => (r.sources[0].stance = "maybe"),
-    "javascript: link": (r) => (r.sources[0].url = "javascript:alert(1)"),
     "no site name": (r) => (r.sources[0].siteName = ""),
     "bad date": (r) => (r.sources[0].publishedAt = "June 2022"),
     "unknown claim verdict": (r) => (r.claims[0].verdict = "mostly"),

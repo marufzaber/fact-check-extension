@@ -5,6 +5,17 @@ import { readSse } from "./sse.js";
 
 // SPEC #29: "Can't reach your fact-check server" within 10 seconds.
 export const CONNECT_TIMEOUT_MS = 8_000;
+// An upload needs time in proportion to its size: 1 s per 128 KB on top of the
+// 8 s, i.e. enough for ~1 Mbit/s. A text check stays at about 8 s.
+export const UPLOAD_MS_PER_128KB = 1_000;
+// The server sends ": ping" every 15 s, so 45 s with no bytes means the
+// connection is dead (sleep, Wi-Fi switch, a dropped NAT flow).
+export const STREAM_IDLE_MS = 45_000;
+
+/** How long POST /checks may take to answer, for a body of this many bytes. */
+export function uploadTimeoutMs(bytes) {
+  return CONNECT_TIMEOUT_MS + Math.ceil(bytes / (128 * 1024)) * UPLOAD_MS_PER_128KB;
+}
 
 const authHeaders = (settings, extra = {}) => ({ Authorization: "Bearer " + settings.accessKey, ...extra });
 
@@ -54,6 +65,8 @@ async function fetchWithin(doFetch, url, init, timeoutMs, outerSignal) {
  */
 export async function startCheck(settings, body, opts = {}) {
   const doFetch = opts.fetch ?? globalThis.fetch;
+  const json = JSON.stringify(body);
+  const bytes = new TextEncoder().encode(json).length;
   let res;
   try {
     res = await fetchWithin(
@@ -62,11 +75,11 @@ export async function startCheck(settings, body, opts = {}) {
       {
         method: "POST",
         headers: authHeaders(settings, { "Content-Type": "application/json" }),
-        body: JSON.stringify(body),
+        body: json,
         credentials: "omit",
         cache: "no-store",
       },
-      opts.timeoutMs ?? CONNECT_TIMEOUT_MS,
+      opts.timeoutMs ?? uploadTimeoutMs(bytes),
       opts.signal,
     );
   } catch {
@@ -107,7 +120,7 @@ export async function streamCheck(settings, checkId, opts = {}) {
 
   let end = null;
   try {
-    await readSse(res.body, opts.signal, ({ event, data }) => {
+    await readSse(res.body, opts.signal, { idleMs: opts.idleMs ?? STREAM_IDLE_MS }, ({ event, data }) => {
       if (event === "progress" && data && typeof data.step === "string") onProgress(data);
       else if (event === "result") end = { ok: true, result: data };
       else if (event === "error") end = failure(typeof data?.code === "string" ? data.code : "internal", data ?? {});

@@ -1,6 +1,8 @@
 // Turns server events into what a card shows (SPEC §3, #7, #8, #10, #18).
 // A result that doesn't match docs/API.md is refused whole: no partial or
-// made-up result is shown (#32).
+// made-up result is shown (#32). The one exception: a source whose link isn't
+// http(s) is dropped (the server already filters these), and API.md rules 3
+// and 7 are re-applied to what's left.
 
 export const VERDICTS = Object.freeze({
   correct: { icon: "✅", label: "Correct" },
@@ -48,6 +50,7 @@ export function safeHref(url) {
   }
 }
 
+const DECISIVE = new Set(["correct", "incorrect"]);
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const isDate = (v) => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
@@ -64,12 +67,14 @@ export function resultView(result) {
   if (!Array.isArray(r.sources)) return { ok: false };
 
   const sources = new Map();
+  const ids = new Set();
   for (const s of r.sources) {
-    if (!s || !isText(s.id) || sources.has(s.id) || !STANCES[s.stance] || !isText(s.siteName) || !isDate(s.publishedAt ?? null)) {
+    if (!s || !isText(s.id) || ids.has(s.id) || !STANCES[s.stance] || !isText(s.siteName) || !isDate(s.publishedAt ?? null)) {
       return { ok: false };
     }
+    ids.add(s.id);
     const href = safeHref(s.url);
-    if (!href) return { ok: false };
+    if (!href) continue; // dropped, never shown as a link
     sources.set(s.id, {
       id: s.id,
       href,
@@ -83,24 +88,30 @@ export function resultView(result) {
   const claims = [];
   for (const c of r.claims) {
     if (!c || !VERDICTS[c.verdict] || !CONFIDENCE[c.confidence] || !isText(c.summary) || !isText(c.reason)) return { ok: false };
-    if (!Array.isArray(c.sourceIds) || !c.sourceIds.every((id) => sources.has(id))) return { ok: false };
+    if (!Array.isArray(c.sourceIds) || !c.sourceIds.every((id) => ids.has(id))) return { ok: false };
     const nc = c.verdict === "not_checkable" ? NOT_CHECKABLE_TYPES[c.notCheckableType] : undefined;
     if (c.verdict === "not_checkable" && !nc) return { ok: false };
+    const sourceIds = c.sourceIds.filter((id) => sources.has(id));
+    // API.md rule 3: a ✅/❌ claim left with no sources can't stand (#16).
+    const verdict = DECISIVE.has(c.verdict) && sourceIds.length === 0 ? "cant_verify_yet" : c.verdict;
     claims.push({
-      ...VERDICTS[c.verdict],
-      verdict: c.verdict,
+      ...VERDICTS[verdict],
+      verdict,
       confidence: CONFIDENCE[c.confidence],
       summary: c.summary,
       reason: c.reason,
       notCheckableType: nc ?? null,
-      sourceIds: c.sourceIds,
+      sourceIds,
     });
   }
+
+  // API.md rule 7: a ✅/❌ overall verdict needs at least one ✅/❌ claim.
+  const overallVerdict = DECISIVE.has(o.verdict) && !claims.some((c) => DECISIVE.has(c.verdict)) ? "cant_verify_yet" : o.verdict;
 
   return {
     ok: true,
     view: {
-      overall: { ...VERDICTS[o.verdict], verdict: o.verdict, confidence: CONFIDENCE[o.confidence] },
+      overall: { ...VERDICTS[overallVerdict], verdict: overallVerdict, confidence: CONFIDENCE[o.confidence] },
       explanation: o.explanation,
       // #10: shown only when more claims were found than checked.
       claimsLine: r.claimsFound > r.claims.length ? `Checked ${r.claims.length} of ${r.claimsFound} claims` : null,
