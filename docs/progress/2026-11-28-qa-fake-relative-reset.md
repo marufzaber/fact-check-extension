@@ -1,0 +1,1 @@
+2026-11-28 · QA Tester · Fake Claude: new `plan-limit-soon` fixture resets an hour from now (`"resetsAt": "+3600"`, inside the server's 7-day bound from #22). `plan-limit` keeps its fixed time for server tests that use a fixed clock.
