@@ -126,7 +126,7 @@ export function resultFor(scenario: Scenario): Json {
           confidence: "high",
           reason: "It was completed in March 1889, for the World's Fair.",
           notCheckableType: null,
-          sourceIds: ["s2", "s1"],
+          sourceIds: ["s2"],
         },
         {
           summary: "It is the most beautiful building in the world",

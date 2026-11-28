@@ -11,4 +11,4 @@ button { font: inherit; padding: 4px 12px; }
 #status.fail { color: #b3261e; }
 @media (prefers-color-scheme: dark) { #status.ok { color: #9ad6a4; } #status.fail { color: #f2b8b5; } }
 #allow[hidden] { display: none; }
-.note { color: GrayText; font-size: 12px; margin: 12px 0 0; }
+.note { color: GrayText; font-size: 12px; margin: 6px 0 0; }
