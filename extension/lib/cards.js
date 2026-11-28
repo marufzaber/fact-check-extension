@@ -15,7 +15,12 @@ export function previewOf(check) {
 export function initialCard(check, settings) {
   const base = { id: check.id, kind: check.kind, preview: previewOf(check) };
   if (!isConfigured(settings)) {
-    return { ...base, state: "error", message: MESSAGES.setupNeeded, settingsLink: true };
+    return errorCard(base, MESSAGES.setupNeeded, { settingsLink: true });
   }
   return { ...base, state: "checking", message: MESSAGES.checking, steps: [] };
+}
+
+/** A card that ended with a message instead of a result. */
+export function errorCard(card, message, extra = {}) {
+  return { id: card.id, kind: card.kind, preview: card.preview, state: "error", message, ...extra };
 }
