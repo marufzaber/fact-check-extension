@@ -26,6 +26,7 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const MAX_DETAIL = 120;
+export const MAX_RESET_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function hostOf(url: string): string | undefined {
   try {
@@ -75,6 +76,11 @@ export class ClaudeStream {
     const message = isObj(msg.message) ? msg.message : {};
     const content = Array.isArray(message.content) ? message.content : [];
     const out: Progress[] = [];
+    // "writing" starts with the answer itself: text that opens like the JSON reply
+    // ("{" or a ``` fence). Also with no tools at all (a personal claim, #7). A preamble
+    // such as "Let me search…" before the tool calls doesn't count.
+    const hasToolUse = content.some((b) => isObj(b) && b.type === "tool_use");
+    const looksLikeAnswer = (t: unknown) => typeof t === "string" && /^\s*(\{|```)/.test(t);
     for (const block of content) {
       if (!isObj(block)) continue;
       if (block.type === "tool_use") {
@@ -97,7 +103,7 @@ export class ClaudeStream {
           this.toolCalls.push({ tool: name });
           if (name === "Read") out.push({ step: "reading", detail: "the image" });
         }
-      } else if (block.type === "text" && !err && !this.wroteVerdict && this.toolCalls.length > 0) {
+      } else if (block.type === "text" && !err && !this.wroteVerdict && !hasToolUse && looksLikeAnswer(block.text)) {
         this.wroteVerdict = true;
         out.push({ step: "writing", detail: "Writing verdict" });
       }
@@ -134,10 +140,12 @@ export class ClaudeStream {
   }
 
   /** How the run ended, once the process has exited. */
-  outcome(exitCode: number | null): RunOutcome {
+  outcome(exitCode: number | null, now = Date.now()): RunOutcome {
     if (this.rejectedResetsAt !== undefined || this.assistantError === "rate_limit" || this.result?.api_error_status === 429) {
-      const t = this.rejectedResetsAt;
-      return { kind: "plan_limit", ...(t ? { resetsAt: new Date(t * 1000).toISOString() } : {}) };
+      const t = this.rejectedResetsAt ? this.rejectedResetsAt * 1000 : 0;
+      // Only a reset time in the next 7 days is believable; otherwise say "try again later".
+      const plausible = t > now && t <= now + MAX_RESET_AHEAD_MS;
+      return { kind: "plan_limit", ...(plausible ? { resetsAt: new Date(t).toISOString() } : {}) };
     }
     if (this.assistantError === "authentication_failed" || this.result?.api_error_status === 401) {
       return { kind: "signed_out" };

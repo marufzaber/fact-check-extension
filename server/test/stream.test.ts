@@ -78,6 +78,21 @@ describe("synthetic messages", () => {
     expect(s.outcome(1)).toEqual({ kind: "failed", reason: "no result (exit 1)" });
   });
 
+  test("'writing' comes with the final text, also when there were no tool calls (#7)", () => {
+    const text = (t: string, extra: object = {}) => ({ type: "assistant", message: { content: [{ type: "text", text: t }] }, ...extra });
+    let s = new ClaudeStream();
+    expect(s.push(text("I'll check each claim."))).toEqual([]); // a preamble isn't the answer
+    expect(s.push(text('{"overall":{}}'))).toEqual([{ step: "writing", detail: "Writing verdict" }]);
+    expect(s.push(text("{}"))).toEqual([]); // only once
+    s = new ClaudeStream();
+    expect(s.push(text('\n```json\n{"overall":{}}\n```'))).toEqual([{ step: "writing", detail: "Writing verdict" }]);
+    s = new ClaudeStream();
+    const mixed = { type: "assistant", message: { content: [{ type: "text", text: "Let me search." }, { type: "tool_use", id: "a", name: "WebSearch", input: { query: "q" } }] } };
+    expect(s.push(mixed)).toEqual([{ step: "searching", detail: "q" }]);
+    s = new ClaudeStream();
+    expect(s.push(text("You've hit your limit", { error: "rate_limit" }))).toEqual([]);
+  });
+
   test("other tools are logged by name only", () => {
     const s = new ClaudeStream();
     expect(s.push(tu("x", "Grep", { pattern: "secret" }))).toEqual([]);
@@ -88,7 +103,11 @@ describe("synthetic messages", () => {
     const rejected = (resetsAt?: number) => ({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt } });
     let s = new ClaudeStream();
     s.push(rejected(1795874400));
-    expect(s.outcome(1)).toEqual({ kind: "plan_limit", resetsAt: "2026-11-28T14:00:00.000Z" });
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    expect(s.outcome(1, now)).toEqual({ kind: "plan_limit", resetsAt: "2026-11-28T14:00:00.000Z" });
+    // Not believable: in the past, or more than 7 days ahead (QA #20 c).
+    expect(s.outcome(1, Date.parse("2026-11-28T15:00:00Z"))).toEqual({ kind: "plan_limit" });
+    expect(s.outcome(1, now - 8 * 24 * 3600 * 1000)).toEqual({ kind: "plan_limit" });
     s = new ClaudeStream();
     s.push(rejected());
     expect(s.outcome(1)).toEqual({ kind: "plan_limit" });

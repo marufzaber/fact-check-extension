@@ -74,6 +74,24 @@ function blockedV6(ip: string): boolean {
   return false;
 }
 
+/**
+ * True when `ip` is inside `cidr` ("1.2.3.0/24", "2a02:c207::/64", or a single address).
+ * IPv4 and IPv6 never match each other here; v4-mapped forms are handled by isBlockedAddress.
+ */
+export function inCidr(ip: string, cidr: string): boolean {
+  const [net = "", bitsRaw] = cidr.split("/");
+  const v = isIP(ip);
+  if (v === 0 || v !== isIP(net)) return false;
+  const width = v === 4 ? 32 : 128;
+  const bits = bitsRaw === undefined ? width : Number(bitsRaw);
+  if (!Number.isInteger(bits) || bits < 0 || bits > width) return false;
+  const toBits = (a: string) =>
+    v === 4
+      ? a.split(".").map((p) => Number(p).toString(2).padStart(8, "0")).join("")
+      : v6Groups(a).map((g) => g.toString(2).padStart(16, "0")).join("");
+  return toBits(ip).slice(0, bits) === toBits(net).slice(0, bits);
+}
+
 /** True when the proxy must never connect to this address. Anything that isn't an IP is blocked. */
 export function isBlockedAddress(ip: string): boolean {
   const v = isIP(ip);
@@ -84,7 +102,7 @@ export function isBlockedAddress(ip: string): boolean {
 
 export interface EgressProxyOptions {
   resolver?: Resolver;
-  /** This box's own public addresses: blocked too, so Claude can't reach our own services from outside. */
+  /** This box's own addresses and networks (single IPs or CIDRs): blocked too, so Claude can't reach our own services. */
   extraBlocked?: string[];
   /** Called once per CONNECT, for the server log. Never gets a path or a body. */
   onConnect?: (host: string, allowed: boolean, reason?: string) => void;
@@ -168,11 +186,11 @@ export class EgressProxy {
     } catch {
       return refuse(502, "Name not resolved", host);
     }
-    const extra = new Set(this.opts.extraBlocked ?? []);
+    const extra = this.opts.extraBlocked ?? [];
     if (addresses.length === 0) return refuse(502, "Name not resolved", host);
     // Refuse if ANY answer is blocked: a mixed answer is a rebinding attempt.
     const blocked = this.opts.isBlocked ?? isBlockedAddress;
-    if (addresses.some((a) => blocked(a) || extra.has(a))) return refuse(403, "Address not allowed", host);
+    if (addresses.some((a) => blocked(a) || extra.some((c) => inCidr(a, c)))) return refuse(403, "Address not allowed", host);
 
     const target = addresses[0] as string;
     const upstream = connect({ host: target, port: this.opts.upstreamPortOverride ?? 443 });

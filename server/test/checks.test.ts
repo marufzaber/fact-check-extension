@@ -80,6 +80,9 @@ describe("a normal check", () => {
     const steps = evs.filter((e) => e.event === "progress").map((e) => e.data.step);
     expect(steps).toContain("searching");
     expect(steps).toContain("reading");
+    // "writing" comes last, after the tools, even though the fixture starts with a preamble.
+    expect(steps[steps.length - 1]).toBe("writing");
+    expect(steps.indexOf("writing")).toBeGreaterThan(steps.lastIndexOf("searching"));
     expect(final(evs).event).toBe("result");
     expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
 
@@ -131,7 +134,8 @@ describe("failures map to stream errors", () => {
   ];
   for (const [fixture, code, extra] of cases) {
     test(`${fixture} → ${code}, no retry`, async () => {
-      const { runner, fakeLog } = setup(fixture);
+      // The fixture's reset time is fixed (14:00 UTC on 2026-11-28): judge it from a fixed clock.
+      const { runner, fakeLog } = setup(fixture, { now: () => Date.parse("2026-11-28T10:00:00Z") });
       const evs = await readAll(runner.subscribe(await startId(runner)));
       const message = extra?.resetsAt ? planLimitMessage(extra.resetsAt as string) : MESSAGES[code as keyof typeof MESSAGES];
       expect(final(evs)).toEqual({ event: "error", data: { code, message, ...extra } });
@@ -139,6 +143,12 @@ describe("failures map to stream errors", () => {
       expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(1);
     });
   }
+
+  test("a fixture reset time that has already passed becomes 'try again later'", async () => {
+    const { runner } = setup("plan-limit", { now: () => Date.parse("2026-11-29T00:00:00Z") });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).data).toEqual({ code: "plan_limit", message: MESSAGES.plan_limit });
+  });
 
   test("SPEC #30/#31 wording; a sign-out found by a check is reported (so /health stops caching ready)", async () => {
     expect(planLimitMessage("2026-11-28T14:05:00.000Z")).toBe("Your Claude plan limit is reached — resets at 14:05 UTC");
@@ -200,8 +210,12 @@ describe("limits, cancel and timeout", () => {
     expect(await res.json()).toEqual({
       error: { code: "too_many_running", message: "3 checks are already running — wait for one to finish" },
     });
-    await Bun.sleep(300);
-    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(3);
+    // Under load the fakes take a while to start: wait for all 3, then make sure no 4th appears.
+    const starts = () => fakeLog().filter((l) => l.event === "start").length;
+    const t0 = Date.now();
+    while (starts() < 3 && Date.now() - t0 < 5000) await Bun.sleep(25);
+    await Bun.sleep(200);
+    expect(starts()).toBe(3);
     for (const id of ids) runner.cancel(id);
   });
 
