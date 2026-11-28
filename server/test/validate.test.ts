@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { charCount, matchesMagic, MAX_IMAGE_BYTES, validateCheck } from "../src/validate.ts";
+import { charCount, cleanPageUrl, matchesMagic, MAX_IMAGE_BYTES, MAX_TITLE, MAX_URL, redactEmails, validateCheck } from "../src/validate.ts";
 
 const PNG = readFileSync(join(import.meta.dir, "fixtures/quote.png"));
 const ctx = { pageUrl: "https://example.com/p", pageTitle: "Example", checkedAt: "2026-11-28T14:03:00+06:00" };
@@ -75,23 +75,45 @@ describe("image checks (#6)", () => {
   });
 });
 
+describe("cleaning helpers", () => {
+  test("redactEmails and cleanPageUrl", () => {
+    expect(redactEmails("write to a.b+c@mail.example.org now")).toBe("write to [email] now");
+    expect(cleanPageUrl("about:blank")).toBe("about:blank");
+    expect(cleanPageUrl("  https://x.test/p?q=1  ")).toBe("https://x.test/p");
+  });
+});
+
 describe("page context and shape", () => {
   test("body must be an object with a known kind", () => {
     for (const body of [null, "x", [1], 3]) expect(validateCheck(body)).toMatchObject({ code: "invalid_input" });
     expect(validateCheck({ ...ctx, kind: "video" })).toMatchObject({ code: "invalid_input" });
   });
 
-  test("pageUrl must be http(s)", () => {
-    for (const pageUrl of ["javascript:alert(1)", "not a url", 5, "https://x/" + "a".repeat(5000)]) {
-      expect(validateCheck({ ...text("a".repeat(20)), pageUrl })).toMatchObject({ code: "invalid_input" });
-    }
-    expect(validateCheck({ ...text("a".repeat(20)), pageUrl: "http://x.test/" }).ok).toBe(true);
+  test("page fields are cleaned and cut, never refused (Q14)", () => {
+    const ok = (pageUrl: unknown, pageTitle: unknown = "T") => {
+      const v = validateCheck({ ...text("a".repeat(20)), pageUrl, pageTitle });
+      if (!v.ok) throw new Error(v.message);
+      return v.input;
+    };
+    expect(ok("https://user:pw@www.facebook.com/groups/1/posts/2?token=abc#frag").pageUrl).toBe(
+      "https://www.facebook.com/groups/1/posts/2",
+    );
+    expect(ok("http://x.test:8080/a").pageUrl).toBe("http://x.test:8080/a");
+    expect(ok("file:///home/me/report.pdf").pageUrl).toBe("file:///home/me/report.pdf");
+    expect(ok("").pageUrl).toBe("");
+    expect(ok("not a url").pageUrl).toBe("");
+    expect(ok(null, null)).toMatchObject({ pageUrl: "", pageTitle: "" });
+    const missing = validateCheck({ kind: "text", text: "a".repeat(20), checkedAt: ctx.checkedAt });
+    expect(missing).toMatchObject({ ok: true, input: { pageUrl: "", pageTitle: "" } });
+    expect(ok(`https://x.test/${"a".repeat(5000)}`).pageUrl).toHaveLength(MAX_URL);
+    expect(ok("https://x.test/", "t".repeat(1001)).pageTitle).toHaveLength(MAX_TITLE);
+    expect(ok("https://x.test/", "  Inbox\n (3) — me@example.com  ").pageTitle).toBe("Inbox (3) — [email]");
+    expect(ok("https://mail.test/u/jane.doe%40example.com/inbox").pageUrl).toBe("https://mail.test/u/[email]/inbox");
   });
 
-  test("pageTitle must be a short string; empty is fine", () => {
-    expect(validateCheck({ ...text("a".repeat(20)), pageTitle: "" }).ok).toBe(true);
-    expect(validateCheck({ ...text("a".repeat(20)), pageTitle: "t".repeat(1001) })).toMatchObject({ code: "invalid_input" });
-    expect(validateCheck({ ...text("a".repeat(20)), pageTitle: null })).toMatchObject({ code: "invalid_input" });
+  test("page fields of the wrong type are invalid_input", () => {
+    expect(validateCheck({ ...text("a".repeat(20)), pageUrl: 5 })).toMatchObject({ code: "invalid_input" });
+    expect(validateCheck({ ...text("a".repeat(20)), pageTitle: ["x"] })).toMatchObject({ code: "invalid_input" });
   });
 
   test("checkedAt must be ISO 8601 with a zone", () => {

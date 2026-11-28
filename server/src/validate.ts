@@ -7,8 +7,8 @@ export const MAX_CHARS = 5000;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
-const MAX_URL = 4096;
-const MAX_TITLE = 1000;
+export const MAX_URL = 2048;
+export const MAX_TITLE = 300;
 
 export interface PageContext {
   pageUrl: string;
@@ -40,16 +40,21 @@ export function validateCheck(body: unknown): Validation {
   }
   const b = body as Record<string, unknown>;
 
-  if (typeof b.pageUrl !== "string" || b.pageUrl.length > MAX_URL || !isHttpUrl(b.pageUrl)) {
-    return invalid("pageUrl must be an http or https address.");
+  // Page fields never make a valid selection fail: they are cleaned and cut, not refused (API.md, QA Q14).
+  if (!(b.pageUrl === undefined || b.pageUrl === null || typeof b.pageUrl === "string")) {
+    return invalid("pageUrl must be a string.");
   }
-  if (typeof b.pageTitle !== "string" || b.pageTitle.length > MAX_TITLE) {
-    return invalid(`pageTitle must be a string of at most ${MAX_TITLE} characters.`);
+  if (!(b.pageTitle === undefined || b.pageTitle === null || typeof b.pageTitle === "string")) {
+    return invalid("pageTitle must be a string.");
   }
   if (typeof b.checkedAt !== "string" || !ISO_DATETIME.test(b.checkedAt) || Number.isNaN(Date.parse(b.checkedAt))) {
     return invalid("checkedAt must be an ISO 8601 date and time with a time zone.");
   }
-  const ctx: PageContext = { pageUrl: b.pageUrl, pageTitle: b.pageTitle, checkedAt: b.checkedAt };
+  const ctx: PageContext = {
+    pageUrl: cleanPageUrl(b.pageUrl ?? ""),
+    pageTitle: cleanPageTitle(b.pageTitle ?? ""),
+    checkedAt: b.checkedAt,
+  };
 
   if (b.kind === "text") {
     if (typeof b.text !== "string") return invalid("text must be a string.");
@@ -89,13 +94,30 @@ export function validateCheck(body: unknown): Validation {
   return invalid('kind must be "text" or "image".');
 }
 
-function isHttpUrl(s: string): boolean {
+const EMAIL = /[A-Za-z0-9._%+-]+(@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/** Replaces email addresses (also percent-encoded ones) with [email]. */
+export function redactEmails(s: string): string {
+  return s.replace(EMAIL, "[email]");
+}
+
+/**
+ * The page address as context for Claude: scheme, host and path only. No query,
+ * fragment or user name and password, which often carry tokens. "" when unusable.
+ */
+export function cleanPageUrl(raw: string): string {
+  let u: URL;
   try {
-    const u = new URL(s);
-    return u.protocol === "http:" || u.protocol === "https:";
+    u = new URL(raw.trim());
   } catch {
-    return false;
+    return "";
   }
+  const host = u.host ? `//${u.host}` : u.protocol === "file:" ? "//" : "";
+  return redactEmails(`${u.protocol}${host}${u.pathname}`).slice(0, MAX_URL);
+}
+
+export function cleanPageTitle(raw: string): string {
+  return redactEmails(raw.replace(/\s+/g, " ").trim()).slice(0, MAX_TITLE);
 }
 
 /** The file really is the declared type (its first bytes), so Claude Code gets a readable image. */
