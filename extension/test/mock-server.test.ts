@@ -1,6 +1,7 @@
 // The mock must follow docs/API.md, or the extension is built against the wrong thing.
 import { afterEach, describe, expect, test } from "bun:test";
 import { base64DecodedSize, createMockServer, resultFor, SCENARIOS, validate } from "../dev/mock-server.ts";
+import { overallFromClaims } from "../lib/view.js";
 
 const KEY = "test-key";
 let mock: ReturnType<typeof createMockServer>;
@@ -37,7 +38,7 @@ async function readEvents(id: string) {
     });
 }
 
-// Every result the mock can send must be one the real server could send (API.md rules 1, 3–6).
+// Every result the mock can send must be one the real server could send (API.md rules 1, 3–7).
 test.each([...SCENARIOS])("[mock:%s] result follows the API.md rules", (scenario) => {
   const r = resultFor(scenario) as any;
   expect(r.claims.length).toBeGreaterThanOrEqual(1);
@@ -55,6 +56,7 @@ test.each([...SCENARIOS])("[mock:%s] result follows the API.md rules", (scenario
   }
   const used = new Set(r.claims.flatMap((c: any) => c.sourceIds));
   for (const s of r.sources) expect(used.has(s.id)).toBe(true); // rule 5: no unused sources
+  expect(r.overall.verdict).toBe(overallFromClaims(r.claims.map((c: any) => c.verdict))); // rule 7
 });
 
 describe("auth", () => {
