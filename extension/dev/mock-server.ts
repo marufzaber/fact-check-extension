@@ -150,6 +150,31 @@ export function resultFor(scenario: Scenario): Json {
   };
 }
 
+/** POST /checks body checks, as in docs/API.md. Returns the 400 response, or null when valid. */
+export function validate(body: any): Response | null {
+  const ctx = typeof body?.pageUrl === "string" && typeof body?.pageTitle === "string" && typeof body?.checkedAt === "string";
+  if (!body || typeof body !== "object" || !ctx) return apiError(400, "invalid_input", "Invalid request body.");
+  if (body.kind === "text") {
+    if (typeof body.text !== "string") return apiError(400, "invalid_input", "Missing text.");
+    const len = [...body.text.trim()].length;
+    if (len < 15) return apiError(400, "text_too_short", "Select a full sentence or claim to check");
+    if (len > 5000) return apiError(400, "text_too_long", `Selection too long (${len.toLocaleString("en-US")} / 5,000 characters) — select a smaller part`);
+    return null;
+  }
+  if (body.kind === "image") {
+    const img = body.image;
+    if (!img || typeof img.dataBase64 !== "string" || typeof img.mediaType !== "string") {
+      return apiError(400, "invalid_input", "Missing image.");
+    }
+    if (!MEDIA_TYPES.has(img.mediaType)) return apiError(400, "image_unsupported", "Can't read this image — try a screenshot");
+    if (Buffer.from(img.dataBase64, "base64").length > MAX_IMAGE_BYTES) {
+      return apiError(400, "image_too_large", "Can't read this image — try a screenshot");
+    }
+    return null;
+  }
+  return apiError(400, "invalid_input", "Unknown kind.");
+}
+
 export function createMockServer(opts: MockOptions = {}) {
   const key = opts.key ?? "dev-key";
   const claude = opts.claude ?? "ready";
@@ -251,30 +276,6 @@ export function createMockServer(opts: MockOptions = {}) {
       failures.delete(ip);
     }
     return apiError(401, "unauthorized", "Missing or wrong access key.");
-  }
-
-  function validate(body: any): Response | null {
-    const ctx = typeof body?.pageUrl === "string" && typeof body?.pageTitle === "string" && typeof body?.checkedAt === "string";
-    if (!body || typeof body !== "object" || !ctx) return apiError(400, "invalid_input", "Invalid request body.");
-    if (body.kind === "text") {
-      if (typeof body.text !== "string") return apiError(400, "invalid_input", "Missing text.");
-      const len = [...body.text.trim()].length;
-      if (len < 15) return apiError(400, "text_too_short", "Select a full sentence or claim to check");
-      if (len > 5000) return apiError(400, "text_too_long", `Selection too long (${len.toLocaleString("en-US")} / 5,000 characters) — select a smaller part`);
-      return null;
-    }
-    if (body.kind === "image") {
-      const img = body.image;
-      if (!img || typeof img.dataBase64 !== "string" || typeof img.mediaType !== "string") {
-        return apiError(400, "invalid_input", "Missing image.");
-      }
-      if (!MEDIA_TYPES.has(img.mediaType)) return apiError(400, "image_unsupported", "Can't read this image — try a screenshot");
-      if (Buffer.from(img.dataBase64, "base64").length > MAX_IMAGE_BYTES) {
-        return apiError(400, "image_too_large", "Can't read this image — try a screenshot");
-      }
-      return null;
-    }
-    return apiError(400, "invalid_input", "Unknown kind.");
   }
 
   function stream(check: Check): Response {

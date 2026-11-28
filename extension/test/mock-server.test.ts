@@ -1,6 +1,6 @@
 // The mock must follow docs/API.md, or the extension is built against the wrong thing.
 import { afterEach, describe, expect, test } from "bun:test";
-import { createMockServer } from "../dev/mock-server.ts";
+import { createMockServer, validate } from "../dev/mock-server.ts";
 
 const KEY = "test-key";
 let mock: ReturnType<typeof createMockServer>;
@@ -69,16 +69,28 @@ describe("POST /checks validation", () => {
     ["no image", textBody("", { kind: "image" }), "invalid_input"],
     ["text not string", textBody("", { text: 5 }), "invalid_input"],
     ["bad media type", textBody("", { kind: "image", image: { mediaType: "image/bmp", dataBase64: "AA==" } }), "image_unsupported"],
-    [
-      "big image",
-      textBody("", { kind: "image", image: { mediaType: "image/png", dataBase64: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64") } }),
-      "image_too_large",
-    ],
   ])("%s → 400 %s", async (_name, body, code) => {
     start();
     const res = await post("/checks", body);
     expect(res.status).toBe(400);
     expect(((await res.json()) as any).error.code).toBe(code);
+  });
+
+  // Checked on the validator, not over a socket: a ~7 MB POST to Bun.serve
+  // freezes GitHub's ubuntu-24.04 runner (found with throwaway PR #24), though
+  // it takes ~30 ms on the server box.
+  test("image over 5 MB decoded → 400 image_too_large; exactly 5 MB is fine", async () => {
+    const img = (bytes: number) => ({
+      kind: "image",
+      image: { mediaType: "image/png", dataBase64: Buffer.alloc(bytes).toString("base64") },
+      pageUrl: "",
+      pageTitle: "",
+      checkedAt: "2026-11-28T14:03:00+06:00",
+    });
+    const res = validate(img(5 * 1024 * 1024 + 1))!;
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).error.code).toBe("image_too_large");
+    expect(validate(img(5 * 1024 * 1024))).toBeNull();
   });
 
   test("text_too_long message has the real count with a thousands separator", async () => {
