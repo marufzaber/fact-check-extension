@@ -107,6 +107,12 @@ describe("resultView", () => {
     expect(resultView(r).view.overall).toMatchObject({ verdict: "partly_correct", confidence: "Medium" });
   });
 
+  test("when the panel changes nothing, the server's overall verdict is shown as sent, even off the table", () => {
+    const r = resultFor("success"); // one ✅ claim
+    r.overall.verdict = "cant_verify_yet"; // not what the table gives; the server decides
+    expect(resultView(r).view.overall).toMatchObject({ verdict: "cant_verify_yet", confidence: "High" });
+  });
+
   test("a source with a non-http(s) link is dropped, not the whole result (QA #32 finding 3)", () => {
     const r = resultFor("success");
     r.sources[0].url = "javascript:alert(1)";

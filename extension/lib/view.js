@@ -55,7 +55,7 @@ const DECISIVE = new Set(["correct", "incorrect"]);
 /**
  * API.md rule 7: the overall verdict follows from the checkable claims (all but
  * 💬), first matching row wins. The server already does this; the panel applies
- * it again after dropping a source, so the card can't contradict itself.
+ * it again only after it drops a source itself, so the card can't contradict itself.
  */
 export function overallFromClaims(verdicts) {
   const v = verdicts.filter((x) => x !== "not_checkable");
@@ -120,8 +120,11 @@ export function resultView(result) {
     });
   }
 
-  // API.md rule 7, after rule 3 above. If that changes the verdict, confidence is at most medium.
-  const overallVerdict = overallFromClaims(claims.map((c) => c.verdict));
+  // The server's overall verdict is shown as sent. Only if the panel itself
+  // changed a claim (a dropped source, rule 3 above) is rule 7 re-applied; if
+  // that changes the verdict, confidence is at most medium.
+  const changed = claims.some((c, i) => c.verdict !== r.claims[i].verdict);
+  const overallVerdict = changed ? overallFromClaims(claims.map((c) => c.verdict)) : o.verdict;
   const confidence = overallVerdict !== o.verdict && o.confidence === "high" ? "medium" : o.confidence;
 
   return {
