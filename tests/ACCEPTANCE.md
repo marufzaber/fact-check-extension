@@ -62,9 +62,9 @@ One row per SPEC.md §4 criterion (#1–#41). Owned by QA Tester. Phase A is don
 | 38 | Merge → server updated ≤ 10 min, `/health` ready; failed health → rollback, SWE One told | manual | `tests/manual/deploy.md` (timed docs-only merge; rollback drill) | – | not started |
 | 39 | Green `main` → downloadable zip that loads unpacked; `v*` tag → Release | repo + manual | `tests/manual/extension-zip.md` | – | not started |
 | 40 | README for strangers, with CI badge | manual | `tests/manual/readme.md` (checklist of the five topics + badge) | – | not started |
-| 41 | 10 wrong keys from one address in 1 min → 429 for 10 min | server-int (+ manual on the deployed server) | `server/test/rate-limit.test.ts` (injected clock; right key also refused; other addresses unaffected; expiry after 10 min) | – | not started (Q3 answered) |
+| 41 | 10 wrong keys from one address in 1 min → 429 for 10 min | server-int (+ manual on the deployed server) | `server/test/rate-limit.test.ts` (injected clock; right key also refused; other addresses unaffected; expiry after 10 min) | – | **pass (live)** 2026-11-28 against `https://factcheck.ai-bangla-techno-song.isomux.app`: 10 wrong keys → 401; 11th → 429 (also with a spoofed `X-Forwarded-For`, and with no key); another address (box IPv6) still 401; 401 again after 10 min. Server-int tests in `server/test/` (#12). |
 
-**Totals:** 41 rows · 1 pass · 0 fail · 40 not started · 0 blocked.
+**Totals:** 41 rows · 2 pass · 0 fail · 39 not started · 0 blocked.
 
 ## Open questions
 
