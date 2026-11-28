@@ -1,7 +1,31 @@
 {
   "manifest_version": 3,
   "name": "Fact Check",
-  "version": "0.0.1",
-  "description": "Fact-check selected text or an image with your own Claude Code server.",
-  "minimum_chrome_version": "116"
+  "version": "0.1.0",
+  "description": "Fact-check selected text or an image with your own fact-check server.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "contextMenus",
+    "sidePanel",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "panel/panel.html"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src https: http://localhost:* http://127.0.0.1:*"
+  }
 }
