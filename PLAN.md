@@ -4,7 +4,7 @@ Each task is small enough for one agent session and has its own **check**. The o
 
 ## Milestone 0: Foundations (start in parallel)
 
-- [ ] **T0.1 · SWE One · Spike: can the server run Claude Code on Owner's plan?** Answers SPEC open questions 1–3. From a throwaway Isomux app on this server, run unmodified `claude -p` with streaming JSON output, only web search, web fetch and image reading, and settings, MCP and hooks turned off. Find out whether it uses Owner's sign-in, whether the app's HTTPS address is reachable from outside, and how long a 3-search check takes.
+- [x] **T0.1 · SWE One · Spike: can the server run Claude Code on Owner's plan?** Answers SPEC open questions 1–3. From a throwaway Isomux app on this server, run unmodified `claude -p` with streaming JSON output, only web search, web fetch and image reading, and settings, MCP and hooks turned off. Find out whether it uses Owner's sign-in, whether the app's HTTPS address is reachable from outside, and how long a 3-search check takes.
   *Check:* findings and exact flags written in `docs/PROGRESS.md`; a sample stream log with the real search and fetch events saved under `tests/fixtures/real/`, with nothing secret in it. **If the app can't use Owner's plan, stop and tell Connoisseur.**
 - [x] **T0.2 · SWE One · Repo scaffold.** `server/` (Bun + TypeScript), an empty `extension/` with `manifest.json`, a `Makefile` with `check` (all non-live tests, plus a type check) and `live`.
   *Check:* `make check` passes on a fresh clone.
