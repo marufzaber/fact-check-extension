@@ -39,7 +39,7 @@ Each task is small enough for one agent session and has its own **check**. The o
   *Check:* loads unpacked in Chrome with no errors; Test connection shows "Connected" and the wrong-key message against the mock.
 - [x] **T2.2 · Local checks and images.** Length limits, image download with the 5 MB limit, page address, title and local time. #4 #5 #6.
   *Check:* nothing is sent in the too-short, too-long and big-image cases.
-- [ ] **T2.3 · Check cards.** Reading the stream with `fetch`, live steps, the result layout in SPEC order, several cards with the newest on top, cancel, an empty panel after reopening, links opening in new tabs. #7 #8 #10 #18 #20 #21 #22.
+- [x] **T2.3 · Check cards.** Reading the stream with `fetch`, live steps, the result layout in SPEC order, several cards with the newest on top, cancel, an empty panel after reopening, links opening in new tabs. #7 #8 #10 #18 #20 #21 #22.
   *Check:* e2e tests against the mock server pass.
 - [ ] **T2.4 · Error messages.** Every exact message from SPEC #23 and #26–#33.
   *Check:* each server error code shows its SPEC wording.

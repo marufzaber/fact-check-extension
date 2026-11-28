@@ -30,6 +30,9 @@ export const MESSAGES = Object.freeze({
   imageAccessNote: "Needed only to download an image you right-click. The extension never reads pages.",
   // Card states.
   checking: "Checking…",
+  // SPEC #21
+  cancelled: "Cancelled",
+  cancel: "Cancel",
   testing: "Testing…",
 });
 

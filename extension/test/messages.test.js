@@ -16,6 +16,8 @@ test("SPEC and approved wording", () => {
     missingKey: "Enter the access key",
     permissionDenied: "Chrome needs your permission to reach this server",
     checking: "Checking…",
+    cancelled: "Cancelled",
+    cancel: "Cancel",
     imageAccessNote: "Needed only to download an image you right-click. The extension never reads pages.",
   });
 });

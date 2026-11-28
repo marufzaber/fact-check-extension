@@ -61,7 +61,6 @@ describe("cards", () => {
       preview: "hello",
       state: "checking",
       message: MESSAGES.checking,
-      steps: [],
     });
   });
 

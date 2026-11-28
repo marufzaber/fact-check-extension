@@ -176,6 +176,36 @@ describe("event stream", () => {
     expect((await post(`/checks/${id}/cancel`)).status).toBe(204);
   });
 
+  test("the last subscriber disconnecting cancels the check (API.md, #22)", async () => {
+    start();
+    const id = await startCheck("A long enough claim here [mock:slow]");
+    const ctrl = new AbortController();
+    const res = await fetch(`${mock.url}/checks/${id}/events`, { headers: auth(), signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    await reader.read(); // the first progress event
+    ctrl.abort();
+    await reader.cancel().catch(() => {});
+    await Bun.sleep(50);
+    const state = (await (await fetch(`${mock.url}/__mock/checks`, { headers: auth() })).json()) as any;
+    expect(state.checks.find((c: any) => c.id === id)).toMatchObject({ ended: true, endedWith: "cancelled", subscribers: 0 });
+  });
+
+  test("a check whose stream never connects is cancelled", async () => {
+    start({ noStreamMs: 20 });
+    const id = await startCheck("A long enough claim here [mock:slow]");
+    await Bun.sleep(60);
+    const events = await readEvents(id);
+    expect(events.at(-1)!.data.code).toBe("cancelled");
+  });
+
+  test("a finished check records how it ended", async () => {
+    start();
+    const id = await startCheck("The Padma Bridge is 6.15 km long");
+    await readEvents(id);
+    const state = (await (await fetch(`${mock.url}/__mock/checks`, { headers: auth() })).json()) as any;
+    expect(state.checks.find((c: any) => c.id === id)).toMatchObject({ scenario: "success", endedWith: "result" });
+  });
+
   test("unknown id → 404 not_found; unknown route → 404", async () => {
     start();
     const res = await fetch(`${mock.url}/checks/c_nope/events`, { headers: auth() });

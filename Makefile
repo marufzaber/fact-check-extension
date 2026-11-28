@@ -1,4 +1,4 @@
-.PHONY: check install typecheck test coverage live
+.PHONY: check install typecheck test coverage live e2e
 
 # Everything that doesn't call real Claude. CI runs this.
 check: install typecheck test coverage
@@ -28,3 +28,9 @@ live: install
 	else \
 		echo "No live tests yet (tests/live/)."; \
 	fi
+
+# Extension end-to-end tests in Playwright's Chromium (not branded Chrome, which
+# ignores --load-extension). CI installs Chromium's system libraries too.
+e2e: install
+	bunx playwright install $${CI:+--with-deps} chromium
+	bun test --path-ignore-patterns='node_modules/**' --timeout 30000 tests/e2e

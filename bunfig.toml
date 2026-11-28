@@ -1,3 +1,4 @@
 [test]
 # Live tests call real Claude (Owner's plan). They run only via `make live`.
-pathIgnorePatterns = ["tests/live/**", "node_modules/**"]
+# Extension e2e tests need Chromium. They run only via `make e2e`.
+pathIgnorePatterns = ["tests/live/**", "tests/e2e/**", "node_modules/**"]

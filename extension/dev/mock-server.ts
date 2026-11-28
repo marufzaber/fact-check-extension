@@ -4,6 +4,7 @@
 //   bun extension/dev/mock-server.ts            # http://127.0.0.1:8787, key "dev-key"
 //   MOCK_PORT=9000 MOCK_KEY=other bun extension/dev/mock-server.ts
 //   MOCK_CLAUDE=signed_out ...                  # /health reports signed_out
+//   GET /__mock/checks (with the key)           # dev only: how each check ended
 //
 // Pick a scenario per check by putting "[mock:<name>]" in the selected text
 // (or the page title, for images). Names are listed in SCENARIOS below.
@@ -21,6 +22,7 @@ export type MockOptions = {
   timeoutMs?: number;
   heartbeatMs?: number;
   forgetMs?: number;
+  noStreamMs?: number;
   maxRunning?: number;
 };
 
@@ -45,6 +47,8 @@ type Check = {
   scenario: Scenario;
   events: string[];
   ended: boolean;
+  endedWith: string | null; // "result" or the error code
+  everSubscribed: boolean;
   subscribers: Set<ReadableStreamDefaultController<Uint8Array>>;
   timers: ReturnType<typeof setTimeout>[];
 };
@@ -182,6 +186,7 @@ export function createMockServer(opts: MockOptions = {}) {
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const heartbeatMs = opts.heartbeatMs ?? 15_000;
   const forgetMs = opts.forgetMs ?? 10 * 60_000;
+  const noStreamMs = opts.noStreamMs ?? 30_000;
   const maxRunning = opts.maxRunning ?? 3;
 
   const checks = new Map<string, Check>();
@@ -203,6 +208,7 @@ export function createMockServer(opts: MockOptions = {}) {
     if (check.ended) return;
     emit(check, sse(event, data));
     check.ended = true;
+    check.endedWith = event === "result" ? "result" : String(data.code);
     for (const t of check.timers) clearTimeout(t);
     for (const sub of check.subscribers) {
       try {
@@ -287,6 +293,7 @@ export function createMockServer(opts: MockOptions = {}) {
         for (const e of check.events) c.enqueue(enc.encode(e));
         if (check.ended) return c.close();
         check.subscribers.add(c);
+        check.everSubscribed = true;
         ping = setInterval(() => {
           try {
             c.enqueue(enc.encode(": ping\n\n"));
@@ -301,6 +308,8 @@ export function createMockServer(opts: MockOptions = {}) {
         clearInterval(ping);
         pings.delete(ping);
         check.subscribers.delete(ctrl);
+        // API.md: the check is cancelled when its last subscriber disconnects.
+        if (check.subscribers.size === 0) end(check, "error", { code: "cancelled", message: "Cancelled" });
       },
     });
     return new Response(body, {
@@ -321,6 +330,13 @@ export function createMockServer(opts: MockOptions = {}) {
 
       if (req.method === "GET" && path === "/health") return json(200, { ok: true, claude });
 
+      // Dev-only (not in docs/API.md): how each check went, for e2e tests.
+      if (req.method === "GET" && path === "/__mock/checks") {
+        return json(200, {
+          checks: [...checks.values()].map((c) => ({ id: c.id, scenario: c.scenario, ended: c.ended, endedWith: c.endedWith, subscribers: c.subscribers.size })),
+        });
+      }
+
       if (req.method === "POST" && path === "/checks") {
         let body: any;
         try {
@@ -339,10 +355,18 @@ export function createMockServer(opts: MockOptions = {}) {
           scenario: pickScenario(body.kind === "text" ? body.text : body.pageTitle),
           events: [],
           ended: false,
+          endedWith: null,
+          everSubscribed: false,
           subscribers: new Set(),
           timers: [],
         };
         checks.set(id, check);
+        // API.md: a check with no stream connected within 30 s is cancelled.
+        check.timers.push(
+          setTimeout(() => {
+            if (!check.everSubscribed) end(check, "error", { code: "cancelled", message: "Cancelled" });
+          }, noStreamMs),
+        );
         run(check);
         return json(202, { checkId: id });
       }
