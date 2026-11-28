@@ -78,7 +78,12 @@ describe("image checks (#6)", () => {
 describe("cleaning helpers", () => {
   test("redactEmails and cleanPageUrl", () => {
     expect(redactEmails("write to a.b+c@mail.example.org now")).toBe("write to [email] now");
-    expect(cleanPageUrl("about:blank")).toBe("about:blank");
+    expect(cleanPageUrl("about:blank")).toBe("about:");
+    expect(cleanPageUrl("data:text/html,<p>secret@example.com</p>")).toBe("data:");
+    expect(cleanPageUrl("blob:https://x.test/0b1c-uuid")).toBe("blob:");
+    expect(cleanPageUrl("chrome-extension://abcdef/panel.html?id=1")).toBe("chrome-extension:");
+    expect(cleanPageUrl("ftp://user:pw@files.test/a/b.txt")).toBe("ftp:");
+    expect(cleanPageUrl("javascript:alert(document.cookie)")).toBe("javascript:");
     expect(cleanPageUrl("  https://x.test/p?q=1  ")).toBe("https://x.test/p");
   });
 });

@@ -1,0 +1,1 @@
+- 2026-11-28 · SWE One · Server page cleaning follows #16: a non-http(s) page address other than `file:` (`data:`, `blob:`, `javascript:`, `about:`, `chrome-extension:`…) is sent as its scheme only.
