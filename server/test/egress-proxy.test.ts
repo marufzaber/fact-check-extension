@@ -209,7 +209,7 @@ describe("EgressProxy timeouts (QA live run 2: a hung WebFetch)", () => {
 
   test("isServiceHost matches only those domains and their subdomains", async () => {
     const { isServiceHost } = await import("../src/egress-proxy.ts");
-    for (const h of ["api.anthropic.com", "anthropic.com", "claude.ai", "x.claude.com"]) expect(isServiceHost(h)).toBe(true);
+    for (const h of ["api.anthropic.com", "anthropic.com", "claude.ai", "x.claude.com", "api.anthropic.com."]) expect(isServiceHost(h)).toBe(true);
     for (const h of ["evilanthropic.com", "anthropic.com.evil.test", "claude.ai.test", "notclaude.ai"]) expect(isServiceHost(h)).toBe(false);
   });
 

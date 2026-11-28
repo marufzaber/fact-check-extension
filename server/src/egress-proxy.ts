@@ -129,7 +129,8 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 export const WEB_IDLE_TIMEOUT_MS = 20_000;
 export const WEB_LIFETIME_MS = 60_000;
 const SERVICE_HOST_RE = /(^|\.)(anthropic\.com|claude\.ai|claude\.com)$/;
-export const isServiceHost = (host: string) => SERVICE_HOST_RE.test(host);
+// "api.anthropic.com." (a fully qualified name with its root dot) is the same host.
+export const isServiceHost = (host: string) => SERVICE_HOST_RE.test(host.replace(/\.$/, ""));
 
 const MAX_HEADER = 8192;
 const HOST_RE = /^[a-z0-9.-]{1,253}$/i;
