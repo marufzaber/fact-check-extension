@@ -25,18 +25,11 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - "auth"
-          - "POST /checks validation"
-          - "big image"
-          - "4th running"
-          - "event stream"
-          - "success: progress"
-          - "heartbeat"
-          - "cancel →"
-          - "timeout ends"
-          - "forgotten"
-          - "plan_limit"
-          - "unknown id"
+          - "1000000 read"
+          - "7000000 read"
+          - "1000000 ignore"
+          - "7000000 ignore"
+          - "3000000 read"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +44,7 @@ jobs:
         run: |
           free -m
           ulimit -v 4000000
-          timeout -k 5 100 bun test ./extension/test/mock-server.test.ts -t "$PART"
+          timeout -k 5 60 bun debug/bigpost.ts $PART
           echo "exit $?"
 
   e2e:
