@@ -27,6 +27,12 @@ export class RunTiming {
   private usage: Json = {};
   private numTurns?: number;
   private apiMs?: number;
+  /** Claude Code's own API retries (`system`/`api_retry`): how many, how long it waited, which statuses. */
+  private retries = 0;
+  private retryWaitMs = 0;
+  private retryStatuses: string[] = [];
+  private models: string[] = [];
+  private thinking?: number;
 
   constructor(
     private readonly spawnedAt: number,
@@ -37,6 +43,13 @@ export class RunTiming {
     if (!isObj(msg)) return;
     const t = this.now() - this.spawnedAt;
     if (msg.type === "system" && msg.subtype === "init") this.init ??= t;
+    else if (msg.type === "system" && msg.subtype === "api_retry") {
+      this.retries += 1;
+      this.retryWaitMs += num(msg.retry_delay_ms) ?? 0;
+      const st = num(msg.error_status);
+      // At most 10 listed (Claude Code retries about 10 times); `retries=` still counts them all.
+      if (this.retryStatuses.length < 10) this.retryStatuses.push(st === undefined ? "none" : String(Math.round(st)));
+    }
     else if (msg.type === "assistant") {
       this.firstOutput ??= t;
       const message = isObj(msg.message) ? msg.message : {};
@@ -65,6 +78,10 @@ export class RunTiming {
       this.usage = isObj(msg.usage) ? msg.usage : {};
       this.numTurns = num(msg.num_turns);
       this.apiMs = num(msg.duration_api_ms);
+      const details = isObj(this.usage.output_tokens_details) ? this.usage.output_tokens_details : {};
+      this.thinking = num(details.thinking_tokens);
+      // Model ids only (keys of modelUsage), and only if they look like one: never free text.
+      this.models = isObj(msg.modelUsage) ? Object.keys(msg.modelUsage).map((m) => (/^[a-z0-9.-]{1,64}$/.test(m) ? m : "other")) : [];
     }
   }
 
@@ -92,6 +109,11 @@ export class RunTiming {
       `out=${r(num(u.output_tokens))}`,
       `cache_read=${r(num(u.cache_read_input_tokens))}`,
       `cache_write=${r(num(u.cache_creation_input_tokens))}`,
+      `thinking=${r(this.thinking)}`,
+      `retries=${this.retries}`,
+      `retry_wait=${Math.round(this.retryWaitMs)}`,
+      `retry_status=${this.retryStatuses.join(",") || "-"}`,
+      `models=${this.models.join(",") || "-"}`,
     ];
     return parts.join(" ");
   }
