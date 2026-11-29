@@ -10,7 +10,7 @@
 
 const END = /[.!?…।]+["”’)\]]*(?=\s+["“‘'(\[]?[A-Z0-9])/g;
 const ABBREVIATION =
-  /(?:\b(?:[A-Za-z]\.){2,}|\b[A-Za-z]\.|\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|Ft|vs|approx|est|ca|cf|al|Fig|Figs|Vol|pp|Inc|Ltd|Co|Corp|Gen|Lt|Col|Sgt|Capt|Gov|Sen|Rep|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.)$/;
+  /(?:\b(?:[A-Za-z]\.){2,}|\b[A-Za-z]\.|\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|Ft|vs|approx|est|incl|excl|esp|fl|ca|cf|al|Fig|Figs|Vol|pp|Inc|Ltd|Co|Corp|Gen|Lt|Col|Sgt|Capt|Gov|Sen|Rep|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.)$/;
 /** "No." / "Nos." abbreviate "number" only before a digit ("No. 5"); "…Moon? No. The wall…" is a sentence. */
 const NUMBER_ABBREVIATION = /\bNos?\.$/;
 
