@@ -288,6 +288,17 @@ describe("failures map to stream errors", () => {
     expect(lines.join("\n")).not.toContain("Padma");
   });
 
+  test("notes are logged on the early path too, before Claude Code has exited (QA, #73 + #74)", async () => {
+    const { runner, lines, fakeLog } = setup("success", {
+      extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "2000" },
+      processResult: () => ({ ok: true, result: { x: 1 }, notes: ["explanation_trimmed=1"] }),
+    });
+    const id = await startId(runner);
+    expect(final(await readAll(runner.subscribe(id))).event).toBe("result");
+    expect(fakeLog().some((l) => l.event === "exit")).toBe(false); // still exiting: this was the early path
+    expect(lines).toContain(`check=${id} result explanation_trimmed=1`);
+  });
+
   test("claude missing → internal", async () => {
     const { runner } = setup("success", { claudePath: "/nonexistent/claude" });
     const id = await startId(runner);
@@ -445,39 +456,66 @@ describe("results follow the API.md rules end to end (T1.3)", () => {
 });
 
 describe("speed: the result as soon as Claude writes it (early result)", () => {
-  test("the result is sent before Claude Code exits; its process is then stopped and its folder removed", async () => {
-    const { runner, fakeLog, lines } = setup("success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "5000" } });
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test("the result is sent before Claude Code exits; a process that exits within the backstop gets no signal", async () => {
+    // SWE One (#72): Claude Code may write state into the sign-in folder while it exits; never cut that short.
+    const { runner, fakeLog, lines } = setup("success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "1000" } });
     const t0 = performance.now();
     const evs = await readAll(runner.subscribe(await startId(runner)));
-    expect(performance.now() - t0).toBeLessThan(3000); // not the 5 s the process would linger
+    expect(performance.now() - t0).toBeLessThan(900); // before the 1 s exit
     expect(final(evs).event).toBe("result");
+    expect(runner.runningCount).toBe(0); // the slot is free at the result (SPEC #33, #69)
     const start = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
-    expect(await eventually(() => fakeLog().some((l) => l.event === "signal" && l.pid === start.pid))).toBe(true);
-    expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
+    expect(await eventually(() => fakeLog().some((l) => l.event === "exit" && l.pid === start.pid))).toBe(true);
+    expect(fakeLog().some((l) => l.event === "signal" && l.pid === start.pid)).toBe(false);
+    expect(await eventually(() => !existsSync(start.cwd))).toBe(true);
     expect(lines.filter((l) => l.includes(" timing "))).toHaveLength(1);
   });
 
-  test("a finished check frees its slot at its result, so the next check isn't refused; its process still goes (#33)", async () => {
-    // Found by the live suite on the warm-process branch: it starts a check the moment one finishes, and got 429s.
+  test("a process still there after the backstop gets SIGTERM then, not before; the next check isn't refused", async () => {
     const { runner, fakeLog } = setup("success", {
-      killGraceMs: 300,
+      exitBackstopMs: 800,
       maxRunning: 1,
+      extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000" },
+    });
+    const t0 = performance.now();
+    expect(final(await readAll(runner.subscribe(await startId(runner)))).event).toBe("result");
+    expect((await runner.start(TEXT)).status).toBe(202); // one slot, already free
+    const first = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
+    await Bun.sleep(400);
+    expect(fakeLog().some((l) => l.event === "signal" && l.pid === first.pid)).toBe(false);
+    expect(await eventually(() => fakeLog().some((l) => l.event === "signal" && l.pid === first.pid && l.signal === "SIGTERM"))).toBe(true);
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(800);
+    expect(await eventually(() => !alive(first.pid) && !existsSync(first.cwd))).toBe(true);
+  });
+
+  test("one that ignores SIGTERM too is SIGKILLed after the backstop plus the kill grace", async () => {
+    const { runner, fakeLog } = setup("success", {
+      exitBackstopMs: 300,
+      killGraceMs: 300,
       extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000", FAKE_CLAUDE_IGNORE_SIGTERM: "1" },
     });
-    const evs = await readAll(runner.subscribe(await startId(runner)));
-    expect(final(evs).event).toBe("result");
-    expect(runner.runningCount).toBe(0);
-    expect((await runner.start(TEXT)).status).toBe(202);
-    // The first process ignored SIGTERM and lingered: SIGKILL after the grace, then its folder goes.
+    expect(final(await readAll(runner.subscribe(await startId(runner)))).event).toBe("result");
     const first = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
-    expect(await eventually(() => !existsSync(first.cwd))).toBe(true);
-    let alive = true;
-    try {
-      process.kill(first.pid, 0);
-    } catch {
-      alive = false;
-    }
-    expect(alive).toBe(false);
+    expect(await eventually(() => !alive(first.pid) && !existsSync(first.cwd))).toBe(true);
+  });
+
+  test("shutdown doesn't wait for the backstop: a finished check's lingering process is stopped at once (no orphan)", async () => {
+    const { runner, fakeLog } = setup("success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000" } });
+    expect(final(await readAll(runner.subscribe(await startId(runner)))).event).toBe("result");
+    const first = fakeLog().find((l) => l.event === "start") as { pid: number };
+    const t0 = performance.now();
+    await runner.shutdown();
+    expect(performance.now() - t0).toBeLessThan(3000); // not the 5 s backstop
+    expect(alive(first.pid)).toBe(false);
   });
 
   test("cancel still keeps the slot until the process has gone (#33)", async () => {

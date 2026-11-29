@@ -50,6 +50,12 @@ export interface CheckRunnerOptions {
   noStreamMs?: number;
   /** SIGTERM first; SIGKILL if the process is still there after this. */
   killGraceMs?: number;
+  /**
+   * After a result sent early, how long Claude Code may take to exit by itself before it gets SIGTERM.
+   * Its own shutdown may write state into the sign-in folder; cutting that short on every check could
+   * sign the server out (SWE One, #72).
+   */
+  exitBackstopMs?: number;
   heartbeatMs?: number;
   /** Extra environment for Claude Code processes (tests choose fake-Claude fixtures this way). */
   extraEnv?: Record<string, string>;
@@ -120,6 +126,7 @@ export class CheckRunner {
       forgetMs: 10 * 60_000,
       noStreamMs: 30_000,
       killGraceMs: 2_000,
+      exitBackstopMs: 5_000,
       heartbeatMs: 15_000,
       processResult: processReply,
       log: (line) => console.log(line),
@@ -301,7 +308,7 @@ export class CheckRunner {
 
   /**
    * Acts on a valid result as soon as Claude Code sends it, instead of waiting ~0.5 s for it to exit.
-   * end() then stops the process; the folder is removed when it has gone. Anything else (an error,
+   * The process then exits by itself (SIGTERM only after exitBackstopMs); the folder is removed when it has gone. Anything else (an error,
    * a plan limit, output to retry) still waits for the exit, as before.
    */
   private earlyResult(check: Check, stream: ClaudeStream, timing: RunTiming): boolean {
@@ -318,12 +325,19 @@ export class CheckRunner {
     if (!r.ok) return false;
     this.o.onSignedIn?.();
     this.logTiming(check, timing, performance.now() - t0);
-    this.end(check, { event: "result", data: r.result }, "result");
-    // Its work is done and end() is stopping it (SIGKILL after the grace), so the slot is free now: a
+    this.logNotes(check, r.notes);
+    this.end(check, { event: "result", data: r.result }, "result", true);
+    // Its work is done and it exits by itself (end() stops it only after the backstop), so the slot is free now: a
     // check started right after this result must not get "3 checks are already running". Cancel,
     // timeout and failures keep their slot until the process has gone (#33). The folder still waits.
     this.active.delete(check.id);
     return true;
+  }
+
+  /** A processor's notes (#8 trim: explanation_trimmed=1). Only key=number markers, so no page text reaches the log. */
+  private logNotes(check: Check, notes: string[] | undefined): void {
+    const ok = (notes ?? []).filter((n) => /^[a-z_]+=\d+$/.test(n));
+    if (ok.length) this.o.log(`check=${check.id} result ${ok.join(" ")}`);
   }
 
   private logTiming(check: Check, timing: RunTiming, validateMs?: number): void {
@@ -356,9 +370,7 @@ export class CheckRunner {
         }
         this.logTiming(check, timing, performance.now() - t0);
         if (r.ok) {
-          // Only key=number markers are logged, so a processor can't put page text in the log.
-          const notes = (r.notes ?? []).filter((n) => /^[a-z_]+=\d+$/.test(n));
-          if (notes.length) this.o.log(`check=${check.id} result ${notes.join(" ")}`);
+          this.logNotes(check, r.notes);
           this.end(check, { event: "result", data: r.result }, "result");
           this.release(check);
         } else retry(r.reason);
@@ -385,7 +397,17 @@ export class CheckRunner {
     this.end(check, { event: "error", data }, why ? `${code} (${why})` : code);
   }
 
-  private end(check: Check, final: StoredEvent, outcome: string): void {
+  /** SIGTERM now, SIGKILL after the grace if it is still there. */
+  private stop(check: Check, proc: ReturnType<typeof Bun.spawn>): void {
+    proc.kill("SIGTERM");
+    const t = setTimeout(() => {
+      if (check.proc === proc) proc.kill("SIGKILL");
+    }, this.o.killGraceMs);
+    void proc.exited.then(() => clearTimeout(t));
+  }
+
+  /** `letExit`: the process has sent its result; give it exitBackstopMs to exit by itself first. */
+  private end(check: Check, final: StoredEvent, outcome: string, letExit = false): void {
     if (check.ended) return;
     check.ended = true;
     for (const t of check.timers) clearTimeout(t);
@@ -395,13 +417,12 @@ export class CheckRunner {
     check.subscribers.clear();
     this.o.log(`check=${check.id} end outcome=${outcome} attempts=${check.attempts} ms=${Date.now() - check.startedAt}`);
     const proc = check.proc;
-    if (proc) {
-      proc.kill("SIGTERM");
+    if (proc && letExit) {
       const t = setTimeout(() => {
-        if (check.proc === proc) proc.kill("SIGKILL");
-      }, this.o.killGraceMs);
+        if (check.proc === proc) this.stop(check, proc);
+      }, this.o.exitBackstopMs);
       void proc.exited.then(() => clearTimeout(t));
-    }
+    } else if (proc) this.stop(check, proc);
     setTimeout(() => this.checks.delete(check.id), this.o.forgetMs).unref?.();
   }
 
@@ -420,6 +441,7 @@ export class CheckRunner {
     for (const c of this.checks.values()) {
       const p = c.proc;
       if (p) procs.push(p.exited);
+      if (c.ended && p) this.stop(c, p); // finished early, still exiting: don't wait for the backstop
       this.fail(c, "cancelled", "server shutting down");
     }
     await Promise.all(procs);
