@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { loadOrCreateKeyFile } from "./access-key.ts";
 import { type ClaudeVariant, EFFORTS, type Effort } from "./claude-args.ts";
-import { PROMPT_TWEAKS, type PromptTweak } from "./prompt.ts";
 import { join } from "node:path";
 
 export interface ServerConfig {
@@ -20,7 +19,7 @@ export interface ServerConfig {
   /** This box's own host names: Claude Code may not connect to their addresses. */
   selfHosts: string[];
   /** Speed-benchmark knobs (FC_BENCH_*). Unset = today's behaviour; the deployed app sets none. */
-  variant: ClaudeVariant & { promptTweaks: PromptTweak[] };
+  variant: ClaudeVariant;
 }
 
 export const BENCH_MODELS = ["sonnet", "haiku"];
@@ -97,26 +96,18 @@ function benchVariant(env: Record<string, string | undefined>): ServerConfig["va
     if (!allowed.includes(v as T)) throw new Error(`${name} must be one of: ${allowed.join(", ")}`);
     return v as T;
   };
-  const tweaks = (env.FC_BENCH_PROMPT ?? "")
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-  for (const t of tweaks) {
-    if (!PROMPT_TWEAKS.includes(t as PromptTweak)) throw new Error(`FC_BENCH_PROMPT items must be: ${PROMPT_TWEAKS.join(", ")}`);
-  }
   const sp = oneOf("FC_BENCH_SYSTEM_PROMPT", ["append", "replace"] as const);
   const effort: Effort | undefined = oneOf("FC_BENCH_EFFORT", EFFORTS);
   return {
     model: oneOf("FC_BENCH_MODEL", BENCH_MODELS) ?? "sonnet",
     ...(effort ? { effort } : {}),
     replaceSystemPrompt: sp === "replace",
-    promptTweaks: tweaks as PromptTweak[],
   };
 }
 
 /** The start-up log's one-line description of the variant (no secrets in it). */
 export function describeVariant(v: ServerConfig["variant"]): string {
-  return `model=${v.model} effort=${v.effort ?? "default"} system_prompt=${v.replaceSystemPrompt ? "replace" : "append"} prompt=${v.promptTweaks.join(",") || "base"}`;
+  return `model=${v.model} effort=${v.effort ?? "default"} system_prompt=${v.replaceSystemPrompt ? "replace" : "append"}`;
 }
 
 function positiveInt(raw: string | undefined, fallback: number, name: string): number {

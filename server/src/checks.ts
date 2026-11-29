@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { claudeArgs, type ClaudeVariant } from "./claude-args.ts";
 import { claudeEnv } from "./claude-env.ts";
 import { errorResponse } from "./errors.ts";
-import { checkMessage, IMAGE_FILE_EXT, type PromptTweak, systemPrompt } from "./prompt.ts";
+import { checkMessage, IMAGE_FILE_EXT, SYSTEM_PROMPT } from "./prompt.ts";
 import { processReply } from "./result.ts";
 import { ClaudeStream, type Progress, type RunOutcome } from "./stream.ts";
 import { RunTiming } from "./timing.ts";
@@ -61,7 +61,7 @@ export interface CheckRunnerOptions {
   /** Clock, for judging reset times; tests only. */
   now?: () => number;
   /** Speed-benchmark knobs (config.variant). Default: today's command line and prompt. */
-  variant?: ClaudeVariant & { promptTweaks?: PromptTweak[] };
+  variant?: ClaudeVariant;
 }
 
 interface StoredEvent {
@@ -123,8 +123,7 @@ export class CheckRunner {
       now: Date.now,
       ...opts,
     };
-    const { promptTweaks, ...variant } = opts.variant ?? {};
-    this.args = claudeArgs(systemPrompt(promptTweaks), variant);
+    this.args = claudeArgs(SYSTEM_PROMPT, opts.variant);
   }
 
   get runningCount(): number {
