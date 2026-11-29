@@ -1,0 +1,1 @@
+2026-11-29 · Connoisseur · README: a from-scratch setup guide for any Hosted Isomux customer (agent prompt → root step → extension); INSTALL.md made generic. Depends on SWE One making the deploy scripts work on any box.

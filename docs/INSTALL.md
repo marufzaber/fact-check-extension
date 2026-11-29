@@ -1,10 +1,10 @@
 # Install and use Fact Check
 
-For the owner of a fact-check server. It takes about 5 minutes. You need Google Chrome on a computer (Mac or Windows), your server address and your access key.
+For someone who already has a fact-check server. To set one up on Isomux, see "Set it up yourself on Isomux" in the README. It takes about 5 minutes. You need Google Chrome on a computer (Mac or Windows), your server address and your access key.
 
 ## 1. Download the extension
 
-1. Open the latest release: <https://github.com/marufzaber/fact-check-extension/releases/latest>. (Connoisseur will tell you when the first release, v0.1.0, is published. Until then this page shows "Not found".)
+1. Open the latest release: <https://github.com/marufzaber/fact-check-extension/releases/latest>.
 2. Under **Assets**, click **fact-check-extension.zip** to download it.
 3. Unzip it: double-click the file on a Mac, or right-click it → **Extract All** on Windows.
 4. Move the unzipped **fact-check-extension** folder somewhere you won't delete it, such as your Documents folder. Chrome loads the extension from this folder every time it starts.
@@ -24,7 +24,7 @@ Chrome may show a "Disable developer mode extensions" notice now and then. Click
 1. Open Settings in one of two ways. The settings page opens in a new tab.
    - Select any text on a web page → right-click → **Fact Check**. The side panel says *"Set up the server address and access key in Settings"*: click **Settings**.
    - Or go to `chrome://extensions` → **Fact Check** → **Details** → **Extension options**.
-2. **Server address:** `https://factcheck.ai-bangla-techno-song.isomux.app`
+2. **Server address:** `https://factcheck.<your-office>.isomux.app`, using your own office's name
 3. **Access key:** paste the key you saved in your password manager.
 4. Click **Save**. Chrome asks to **"Read and change all your data on all websites"**. That's Chrome's standard wording. The note under the Save button explains why: it's needed only to download an image you right-click, and the extension never reads pages. Click **Allow**. The page shows **Saved**.
    - If you click **Deny**, the settings page shows *"Chrome needs your permission to reach this server"*. Click its **Allow** button (this one is for your server only). Text checks then work. Image checks work only on sites that allow the download.
@@ -33,11 +33,11 @@ Chrome may show a "Disable developer mode extensions" notice now and then. Click
 | If you see | Do this |
 |---|---|
 | Wrong access key | Paste the key again. Check there's no space at either end. |
-| Can't reach your fact-check server | Check the address starts with `https://`. If it's right, the server may be down: tell Connoisseur in Isomux. |
-| The server's Claude sign-in needs renewing | Tell Connoisseur in Isomux. |
+| Can't reach your fact-check server | Check the address starts with `https://`. If it's right, ask your Isomux agent to check the `fact-check` app, or repeat the README's root step. |
+| The server's Claude sign-in needs renewing | Sign Claude in again on the Office-wide card under Isomux **Integrations → Model providers**. |
 | Too many wrong access keys — try again in 10 minutes | Wait 10 minutes, then try again with the right key. |
 | Chrome needs your permission to reach this server | Click **Allow** next to it. |
-| Something went wrong — try again | Try the check once more. If it happens again, tell Connoisseur in Isomux. |
+| Something went wrong — try again | Try the check once more. If it happens again, ask your Isomux agent to read the `fact-check` app's logs. |
 
 ## 4. Check something
 
@@ -64,7 +64,7 @@ You can start another check while one runs. Click **Cancel** on a card to stop i
 
 ## 5. Ten-minute demo
 
-**First time?** Also run the [real-Chrome checklist](../tests/manual/owner-chrome.md) once. It takes 10 steps, tells you what you should see at each one, and covers the parts automated tests can't reach. Tell Connoisseur what you saw at any step that didn't match.
+**First time?** Also run the [real-Chrome checklist](../tests/manual/owner-chrome.md) once. It takes 10 steps, tells you what you should see at each one, and covers the parts automated tests can't reach.
 
 Try these to see each kind of result. Paste the text into any page you can select from, such as a Google Doc or a note, or find a real post.
 
