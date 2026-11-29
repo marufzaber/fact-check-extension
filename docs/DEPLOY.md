@@ -103,14 +103,14 @@ The maintainers' box, for this repository. Nothing here applies to your own copy
 
 1. A merge to `main` runs CI. When the run finishes, GitHub sends a `workflow_run` webhook to the Isomux webhook **`fact-check-deploy`**. Owner added it on 2026-11-29 under the repo's Settings → Webhooks, with Workflow runs only.
 2. That webhook checks GitHub's signature and acts only when all of these hold: `action: completed`, this repository, workflow `CI`, triggered by a `push`, on `main`, `conclusion: success`. A PR's run, a failed run, another branch or a fork does nothing (tested with dry runs).
-3. It starts the on-demand Isomux schedule **"Fact Check: continuous deploy"** (`a234fa04`, this room). That's a fresh, low-effort session with no conversation to be busy, so a deploy never waits for an agent. The session ignores the payload, runs `bash ~/fc/deploy/server/deploy.sh <origin/main head>`, and the script re-checks everything as described above. If `main` has moved on to a commit whose CI is still running, that run is refused, and the next green run deploys it.
-4. The first webhook deploy (docs-only #54, 2026-11-29) went from merge to live in 4 min 46 s. At that time the webhook woke SWE One with a message; since 2026-11-29 it starts the schedule instead.
+3. It wakes **Deploy Worker** (`agent-1795943844560-4cbo`), a back-room agent of SWE One in this room whose only job is deploying: Haiku at low effort, with SWE One's manager's access. It never has other work, so a deploy doesn't wait for a busy conversation. It runs `bash ~/fc/deploy/server/deploy.sh <head_sha>`, with the webhook's `head_sha` if it's exactly 40 hex characters and `origin/main` otherwise. The script re-checks everything, as described above. With several merges close together, each green commit deploys in turn and an older one is skipped.
+4. History:
+   - The first webhook deploy (docs-only #54, 2026-11-29) went from merge to live in 4 min 46 s. Back then the webhook woke SWE One directly, and a busy turn could delay it.
+   - An Isomux schedule as the target (#61) didn't work: a schedule session's token gets 403 on `/api/apps`, so it can't restart the app. All its runs were refused, with nothing changed. The schedule was removed the same day.
 
-| Exit code | What the schedule session does |
+| Exit code | What Deploy Worker does |
 |---|---|
 | 0 | nothing |
 | 1 | messages SWE One (refused) |
 | 2 | messages SWE One (steered) and Connoisseur: rolled back; SWE One tells Owner |
 | 3 | messages SWE One (steered, "URGENT") and Connoisseur; SWE One pages Owner |
-
-Each run's transcript is on the Automations page, Schedules tab.
