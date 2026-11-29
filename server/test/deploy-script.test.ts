@@ -113,6 +113,7 @@ describe("server/deploy.sh (#38)", () => {
     sh(`rm -f ${n}`);
     const red = await deploy(shas.B as string, { FC_CI_CMD: `echo x >> ${n}; exit 1` });
     expect(red).toMatchObject({ code: 1, head: shas.A });
+    expect(red.out).toContain("refused: CI is not green"); // not some other exit 1 (QA nit on #67)
     expect(looks()).toBe("3");
   });
 
