@@ -37,7 +37,7 @@ log() { echo "deploy: $*"; }
 restart_app() {
   if [ -n "${FC_RESTART_CMD:-}" ]; then sh -c "$FC_RESTART_CMD"; return; fi
   # Tokens go to curl on stdin (-H @-), never in its argv, where `ps` would show them.
-  printf 'Authorization: Bearer %s\n' "$ISOMUX_AGENT_TOKEN" |
+  printf 'Authorization: Bearer %s\n' "${ISOMUX_AGENT_TOKEN:-}" |
     curl -sf -o /dev/null -X POST "$RESTART_URL" -H @-
 }
 ci_green() {
@@ -97,6 +97,11 @@ if [ "$SHA" = "$PREV" ]; then log "already running $SHA"; exit 0; fi
 if git -C "$DIR" merge-base --is-ancestor "$SHA" "$PREV"; then log "skipped: $SHA is older than the running ${PREV:0:7}"; exit 0; fi
 ci_green "$SHA" || { log "refused: CI is not green on $SHA"; exit 1; }
 
+# Without a token the restart would fail on the new commit and again on the rollback: refuse first.
+if [ -z "${FC_RESTART_CMD:-}" ] && [ -z "${ISOMUX_AGENT_TOKEN:-}" ]; then
+  log "refused: ISOMUX_AGENT_TOKEN is not set, so the app can't be restarted"
+  exit 1
+fi
 fetch_app
 if [ -z "$HEALTH_URL" ]; then
   port=$(printf '%s' "$APP_JSON" | sed -n 's/.*"port":\([0-9][0-9]*\).*/\1/p')
