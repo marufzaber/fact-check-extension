@@ -1,0 +1,1 @@
+2026-11-29 · Connoisseur · #33 clarified: a check stops counting as running once its result is sent; cancelled/timed-out/failed checks count until their process exits. Found by the v0.1.2 live run (429 right after a result).

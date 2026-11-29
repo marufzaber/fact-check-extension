@@ -107,7 +107,7 @@ Each item passes or fails as written.
 30. Claude plan limit reached → *"Your Claude plan limit is reached — resets at [time]"* (or "try again later" when no time is given).
 31. Claude Code signed out or its sign-in expired on the server → *"The server's Claude sign-in needs renewing"*.
 32. Claude returns something the server can't read as a valid result → one automatic retry, then *"Something went wrong — try again"*. No partial or made-up result is shown.
-33. A fourth check while three already run shows *"3 checks are already running — wait for one to finish"*, and starts nothing.
+33. A fourth check while three already run shows *"3 checks are already running — wait for one to finish"*, and starts nothing. A check counts as "running" until its result has been sent. A cancelled, timed-out or failed check counts until its process has exited. *(Clarified 2026-11-29: Owner could otherwise get this message right after a result, while the finished process was still shutting down.)*
 
 **Public repo, CI/CD and tests** *(added 2026-11-28)*
 34. Every PR and every push to `main` runs CI (GitHub Actions), which runs `make check`. A PR with failing CI can't be merged into `main` (branch protection).
