@@ -31,6 +31,20 @@ describe("splitSentences (#8)", () => {
     expect(splitSentences("সেতুটি খোলা। The bridge is open.")).toEqual(["সেতুটি খোলা।", "The bridge is open."]);
   });
 
+  test("QA's second probe on #73: lowercase single letters and est. don't end a sentence; No. only before a digit", () => {
+    expect(splitSentences("The wall was built c. 1500 BC. It is long.")).toEqual(["The wall was built c. 1500 BC.", "It is long."]);
+    expect(splitSentences("The firm, est. 1990 in Ohio, agrees. It is old.")).toEqual(["The firm, est. 1990 in Ohio, agrees.", "It is old."]);
+    expect(splitSentences("See p. 12 of the report. It agrees.")).toEqual(["See p. 12 of the report.", "It agrees."]);
+    expect(splitSentences("The Pacific (c. 165 million km²) is largest. Ok.")).toEqual(["The Pacific (c. 165 million km²) is largest.", "Ok."]);
+    expect(splitSentences("Is it visible from the Moon? No. The wall is too narrow.")).toEqual(["Is it visible from the Moon?", "No.", "The wall is too narrow."]);
+    expect(splitSentences("Russia is No. 1 by area. Canada is No. 2. Ok.")).toEqual(["Russia is No. 1 by area.", "Canada is No. 2.", "Ok."]);
+    expect(splitSentences("The claim cites Fig. 2 of the paper. She was born Jan. 5 1990. Gen. Z disagrees.")).toHaveLength(3);
+    expect(splitSentences("He scored 3 vs. 2. Then left.")).toEqual(["He scored 3 vs. 2.", "Then left."]);
+    // A sentence-4 abbreviation is never cut off (the case that broke trimming).
+    expect(firstSentences("One. Two. Three. The wall was built c. 700 BC. Five.", 4)).toBe("One. Two. Three. The wall was built c. 700 BC.");
+    expect(firstSentences("One.\nTwo.\n\nThree. Four.  Five. Six.", 4)).toBe("One.\nTwo.\n\nThree. Four.");
+  });
+
   test("sentenceEnds are offsets into the original string, after its leading space", () => {
     expect(sentenceEnds("  One. Two.  ")).toEqual([6, 11]);
     expect(sentenceEnds("")).toEqual([]);
