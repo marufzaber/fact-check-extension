@@ -7,7 +7,7 @@ risk**; fake-suite evidence only. The warm process and `--input-format stream-js
 - A valid result goes out the moment Claude Code writes its `result` message. The server no longer waits for the
   process to exit, which took a median of 0.57 s in the benchmark (0.41–0.92 s, n=53).
 - `end()` then stops the process (SIGTERM, then SIGKILL after 2 s), and the check folder is removed once it has gone.
-- **Slot:** a check that has sent its result frees its slot at once. A first version kept the slot until the process
+- **Slot (SPEC #33 as clarified in #69: a check stops counting as running once its result is sent):** a check that has sent its result frees its slot at once. A first version kept the slot until the process
   exited, and the live suite got 429 "3 checks are already running" when it started a check right after one finished.
   Owner could hit that too. Cancel, timeout and failures still keep the slot until the process has gone (#33). Both
   cases are tested, including a process that ignores SIGTERM.
