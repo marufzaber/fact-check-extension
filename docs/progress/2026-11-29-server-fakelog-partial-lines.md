@@ -1,0 +1,1 @@
+- 2026-11-29 · SWE One · Test flake fix (QA, seen on #59's CI): `checks.test.ts`'s `fakeLog()` read the fake Claude's JSONL log while three fakes appended to it, and could parse a half-written last line. It now uses only newline-terminated lines (`completeLines`, as in QA's #63).
