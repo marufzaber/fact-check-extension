@@ -9,10 +9,10 @@ export interface Progress {
   detail: string;
 }
 
-/** One tool call, for the server log (QA Q6). Never holds selected text or results. */
+/** One tool call, for the server log (QA Q6). Only the tool name and, for WebFetch, the host:
+ * never selected text, search words or results (Connoisseur, 2026-11-29). */
 export interface ToolCall {
   tool: string;
-  query?: string;
   host?: string;
 }
 
@@ -90,7 +90,7 @@ export class ClaudeStream {
         if (name === "WebSearch") {
           const query = (str(input.query) ?? "").slice(0, MAX_DETAIL);
           this.pending.set(id, { name });
-          this.toolCalls.push({ tool: name, query });
+          this.toolCalls.push({ tool: name });
           out.push({ step: "searching", detail: query });
         } else if (name === "WebFetch") {
           const url = str(input.url) ?? "";
