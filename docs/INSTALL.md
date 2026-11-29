@@ -34,7 +34,7 @@ Chrome may show a "Disable developer mode extensions" notice now and then. Click
 |---|---|
 | Wrong access key | Paste the key again. Check there's no space at either end. |
 | Can't reach your fact-check server | Check the address starts with `https://`. If it's right, ask your Isomux agent to check the `fact-check` app, or repeat the README's root step. |
-| The server's Claude sign-in needs renewing | Sign Claude in again under Isomux **Integrations → Providers**. |
+| The server's Claude sign-in needs renewing | Sign Claude in again on the Office-wide card under Isomux **Integrations → Model providers**. |
 | Too many wrong access keys — try again in 10 minutes | Wait 10 minutes, then try again with the right key. |
 | Chrome needs your permission to reach this server | Click **Allow** next to it. |
 | Something went wrong — try again | Try the check once more. If it happens again, ask your Isomux agent to read the `fact-check` app's logs. |
