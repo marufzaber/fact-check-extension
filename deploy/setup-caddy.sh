@@ -66,9 +66,9 @@ detect_office_host() {
 SNAP=""
 trap '[ -n "$SNAP" ] && rm -rf "$SNAP"' EXIT
 snapshot() {
-  SNAP=$(mktemp -d)
-  cp -p "$C" "$SNAP/Caddyfile"
-  if [ -e "$F" ]; then cp -p "$F" "$SNAP/factcheck.caddy"; fi
+  SNAP=$(mktemp -d) || die "couldn't make a temporary folder; nothing was changed."
+  cp -p "$C" "$SNAP/Caddyfile" || die "couldn't copy $C; nothing was changed."
+  if [ -e "$F" ]; then cp -p "$F" "$SNAP/factcheck.caddy" || die "couldn't copy $F; nothing was changed."; fi
 }
 restore() {
   cp -p "$SNAP/Caddyfile" "$C"
@@ -137,10 +137,14 @@ fi
 
 need_root
 # Keep the very first backup: a re-run must not overwrite it with a Caddyfile that already imports us.
-[ -e "$BACKUP_DIR/Caddyfile.before-factcheck" ] || cp -p "$C" "$BACKUP_DIR/Caddyfile.before-factcheck"
+if [ ! -e "$BACKUP_DIR/Caddyfile.before-factcheck" ]; then
+  cp -p "$C" "$BACKUP_DIR/Caddyfile.before-factcheck" || die "couldn't back up $C to $BACKUP_DIR; nothing was changed."
+fi
 snapshot
-printf '%s\n' "$BLOCK" > "$F"
-grep -qxF "$IMPORT" "$C" || echo "$IMPORT" >> "$C"
+if ! { printf '%s\n' "$BLOCK" > "$F" && { grep -qxF "$IMPORT" "$C" || echo "$IMPORT" >> "$C"; }; }; then
+  restore
+  die "couldn't write $F or $C; the change was undone and nothing was restarted."
+fi
 apply "the change"
 code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$FC_HOST/health" || true)
 echo "DONE. The Fact Check address is https://$FC_HOST and answers $code (401 means it works)."

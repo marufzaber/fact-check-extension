@@ -253,6 +253,16 @@ exit 0
     expect(count(await Bun.file(log).text(), "restart caddy")).toBe(2);
   });
 
+  test("a backup that can't be written stops the run before Caddy is touched (QA should-fix)", async () => {
+    fresh();
+    const r = await run([String(fcServer.port), "office.isomux.test"], { FC_BACKUP_DIR: join(root, "no-such-dir") });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("couldn't back up");
+    expect(await caddyText()).toBe(ORIGINAL);
+    expect(await block().exists()).toBe(false);
+    expect(await Bun.file(log).exists()).toBe(false); // systemctl never called
+  });
+
   /** The template plus a marker comment, to see that a re-run rewrote the block. */
   async function tweakedTemplate(): Promise<string> {
     const file = join(root, "tweaked.caddy");
