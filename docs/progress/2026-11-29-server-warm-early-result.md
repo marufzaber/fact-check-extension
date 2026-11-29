@@ -52,3 +52,13 @@ started with.
    The fake Claude now gives up after 3 s with text input, like the real one, so a test catches this.
 3. All three checks in that run took ~11 s to their first output (~2–4 s before), the cold one included. That's not
    explained yet; the next live run's timing lines will show whether it repeats.
+
+## Status: dropped for v0.1.2 (Connoisseur, 2026-11-29); branch kept for later
+- The early result shipped separately (#74). The ~11 s first output was API-side, not this branch (see
+  `2026-11-29-server-timing-retries.md`), but a warm process saves only ~0.7 s and needs its own evidence.
+- **Before this ever ships (SWE One):** in stream-json mode, stdin is also Claude Code's control channel, so the
+  one-line guarantee is a security boundary. `stdinMessage` must also escape U+2028, U+2029 and U+0085 (JSON.stringify
+  leaves them raw). Its test must cover each of them, plus `\r` and `\r\n{"type":"control_request",…}`: exactly one
+  line, which JSON.parse turns back into the original text. SWE One reviews the runner lifecycle and shutdown, and the
+  run needs QA's conditions: 0 × too_many_running, a start=warm after a >3 s gap, no "warm dropped reason=exited",
+  and no orphan.
