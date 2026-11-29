@@ -1,3 +1,5 @@
+import { logToolName } from "./stream.ts";
+
 // Per-run timing breakdown for the server log (speed task 1f0c6395). Reads the same
 // stream-json messages as stream.ts and records only times, tool names and counts:
 // never a query, a URL, selected text or any model output.
@@ -39,19 +41,22 @@ export class RunTiming {
       this.firstOutput ??= t;
       const message = isObj(msg.message) ? msg.message : {};
       const content = Array.isArray(message.content) ? message.content : [];
+      // One key per model message (parallel calls share it), computed before its blocks are counted.
+      const round = typeof message.id === "string" ? message.id : `turn-${this.toolRounds.size}`;
       for (const b of content) {
-        if (!isObj(b) || b.type !== "tool_use") continue;
-        this.started.set(String(b.id ?? ""), { tool: String(b.name ?? "unknown"), at: t });
-        this.toolRounds.add(String(message.id ?? `turn-${this.toolRounds.size}`));
+        if (!isObj(b) || b.type !== "tool_use" || typeof b.id !== "string" || !b.id) continue;
+        this.started.set(b.id, { tool: logToolName(b.name), at: t });
+        this.toolRounds.add(round);
       }
     } else if (msg.type === "user") {
       const message = isObj(msg.message) ? msg.message : {};
       const content = Array.isArray(message.content) ? message.content : [];
       for (const b of content) {
         if (!isObj(b) || b.type !== "tool_result") continue;
-        const s = this.started.get(String(b.tool_use_id ?? ""));
+        const id = typeof b.tool_use_id === "string" ? b.tool_use_id : "";
+        const s = this.started.get(id);
         if (!s) continue;
-        this.started.delete(String(b.tool_use_id));
+        this.started.delete(id);
         this.tools.push({ tool: s.tool, ms: Math.round(t - s.at) });
         this.lastToolResult = t;
       }
