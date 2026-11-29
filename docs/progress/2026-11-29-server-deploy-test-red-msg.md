@@ -1,0 +1,1 @@
+- 2026-11-29 · SWE One · The deploy-script test where CI stays red now also checks the "CI is not green" message, so a stray exit 1 can't pass it (QA nit on #67).
