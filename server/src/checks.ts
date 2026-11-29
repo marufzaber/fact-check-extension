@@ -421,6 +421,7 @@ export class CheckRunner {
       const t = setTimeout(() => {
         if (check.proc === proc) this.stop(check, proc);
       }, this.o.exitBackstopMs);
+      t.unref?.(); // never keeps the server alive on its own; cleared when the process exits
       void proc.exited.then(() => clearTimeout(t));
     } else if (proc) this.stop(check, proc);
     setTimeout(() => this.checks.delete(check.id), this.o.forgetMs).unref?.();
