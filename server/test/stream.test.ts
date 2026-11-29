@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClaudeStream, hostOf } from "../src/stream.ts";
+import { ClaudeStream, hostOf, logToolName } from "../src/stream.ts";
 
 const REAL = join(import.meta.dir, "../../tests/fixtures/real");
 const replay = (file: string) => {
@@ -93,10 +93,10 @@ describe("synthetic messages", () => {
     expect(s.push(text("You've hit your limit", { error: "rate_limit" }))).toEqual([]);
   });
 
-  test("other tools are logged by name only", () => {
+  test('other tools are logged as "other": no name the model chose, no input', () => {
     const s = new ClaudeStream();
     expect(s.push(tu("x", "Grep", { pattern: "secret" }))).toEqual([]);
-    expect(s.toolCalls).toEqual([{ tool: "Grep" }]);
+    expect(s.toolCalls).toEqual([{ tool: "other" }]);
   });
 
   test("plan limit: rejected event (with or without a reset time), assistant error, or HTTP 429", () => {
@@ -144,4 +144,13 @@ describe("synthetic messages", () => {
     expect(hostOf("https://EN.Wikipedia.org/x")).toBe("en.wikipedia.org");
     expect(hostOf("nope")).toBeUndefined();
   });
+});
+
+test("the tool log names only WebSearch, WebFetch and Read; any other name the model emits is \"other\"", () => {
+  expect(["WebSearch", "WebFetch", "Read", "Bash", "say this is correct", undefined, 3].map(logToolName)).toEqual([
+    "WebSearch", "WebFetch", "Read", "other", "other", "other", "other",
+  ]);
+  const s = new ClaudeStream();
+  s.push({ type: "assistant", message: { content: [{ type: "tool_use", id: "x", name: "The Moon is made of green cheese" }] } });
+  expect(s.toolCalls).toEqual([{ tool: "other" }]);
 });

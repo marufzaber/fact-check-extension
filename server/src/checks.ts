@@ -5,12 +5,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeArgs } from "./claude-args.ts";
+import { claudeArgs, type ClaudeVariant } from "./claude-args.ts";
 import { claudeEnv } from "./claude-env.ts";
 import { errorResponse } from "./errors.ts";
 import { checkMessage, IMAGE_FILE_EXT, SYSTEM_PROMPT } from "./prompt.ts";
 import { processReply } from "./result.ts";
 import { ClaudeStream, type Progress, type RunOutcome } from "./stream.ts";
+import { RunTiming } from "./timing.ts";
 import type { CheckInput } from "./validate.ts";
 
 export type StreamErrorCode = "timeout" | "plan_limit" | "claude_signed_out" | "bad_model_output" | "cancelled" | "internal";
@@ -59,6 +60,8 @@ export interface CheckRunnerOptions {
   onSignedIn?: () => void;
   /** Clock, for judging reset times; tests only. */
   now?: () => number;
+  /** Speed-benchmark knobs (config.variant). Default: today's command line and prompt. */
+  variant?: ClaudeVariant;
 }
 
 interface StoredEvent {
@@ -102,8 +105,10 @@ export class CheckRunner {
   private checks = new Map<string, Check>();
   /** Checks holding one of the slots: until they end AND their process has exited (#33). */
   private active = new Set<string>();
-  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn">> &
+  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn" | "variant">> &
     Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn">;
+  /** Built once: the same argv for every run. */
+  private readonly args: string[];
 
   constructor(opts: CheckRunnerOptions) {
     this.o = {
@@ -118,6 +123,7 @@ export class CheckRunner {
       now: Date.now,
       ...opts,
     };
+    this.args = claudeArgs(SYSTEM_PROMPT, opts.variant);
   }
 
   get runningCount(): number {
@@ -219,9 +225,10 @@ export class CheckRunner {
   private runAttempt(check: Check): void {
     check.attempts += 1;
     const stream = new ClaudeStream();
+    const timing = new RunTiming(performance.now());
     let proc: ReturnType<typeof Bun.spawn>;
     try {
-      proc = Bun.spawn([this.o.claudePath, ...claudeArgs(SYSTEM_PROMPT)], {
+      proc = Bun.spawn([this.o.claudePath, ...this.args], {
         cwd: check.dir,
         env: { ...claudeEnv({ claudeConfigDir: this.o.claudeConfigDir }, process.env, this.o.proxyUrl), ...this.o.extraEnv },
         stdin: new Blob([check.message]),
@@ -235,10 +242,10 @@ export class CheckRunner {
       return;
     }
     check.proc = proc;
-    void this.pump(check, proc, stream);
+    void this.pump(check, proc, stream, timing);
   }
 
-  private async pump(check: Check, proc: ReturnType<typeof Bun.spawn>, stream: ClaudeStream): Promise<void> {
+  private async pump(check: Check, proc: ReturnType<typeof Bun.spawn>, stream: ClaudeStream, timing: RunTiming): Promise<void> {
     const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     let buf = "";
@@ -251,6 +258,7 @@ export class CheckRunner {
       } catch {
         return; // not a stream message; never logged (it could hold page content)
       }
+      timing.push(msg);
       const steps: Progress[] = stream.push(msg);
       for (; logged < stream.toolCalls.length; logged++) {
         const c = stream.toolCalls[logged];
@@ -278,13 +286,19 @@ export class CheckRunner {
     if (check.proc === proc) check.proc = null;
     for (const url of stream.toolLog) check.toolLog.add(url);
     if (check.ended) {
+      this.logTiming(check, timing);
       this.release(check);
       return;
     }
-    this.finishAttempt(check, stream.outcome(code, this.o.now()));
+    this.finishAttempt(check, stream.outcome(code, this.o.now()), timing);
   }
 
-  private finishAttempt(check: Check, outcome: RunOutcome): void {
+  private logTiming(check: Check, timing: RunTiming, validateMs?: number): void {
+    this.o.log(`check=${check.id} timing attempt=${check.attempts} ${timing.fields(validateMs)}`);
+  }
+
+  private finishAttempt(check: Check, outcome: RunOutcome, timing: RunTiming): void {
+    if (outcome.kind !== "ok") this.logTiming(check, timing);
     const retry = (reason: string) => {
       if (check.attempts < 2) {
         this.o.log(`check=${check.id} retry reason=${JSON.stringify(reason)}`);
@@ -298,13 +312,16 @@ export class CheckRunner {
       case "ok": {
         this.o.onSignedIn?.();
         let r: ProcessResult;
+        const t0 = performance.now();
         try {
           r = this.o.processResult(outcome.text, check.toolLog);
         } catch {
+          this.logTiming(check, timing);
           this.fail(check, "internal", "result processing failed");
           this.release(check);
           return;
         }
+        this.logTiming(check, timing, performance.now() - t0);
         if (r.ok) {
           this.end(check, { event: "result", data: r.result }, "result");
           this.release(check);

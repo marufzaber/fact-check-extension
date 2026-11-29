@@ -93,7 +93,7 @@ afterAll(async () => {
     if (!o) return { name: c.name, missing: true };
     return {
       name: o.name,
-      seconds: Math.round(o.seconds),
+      seconds: Math.round(o.seconds * 10) / 10,
       runs: o.runs.length,
       error: o.error?.code,
       overall: o.result?.overall.verdict,
@@ -102,10 +102,13 @@ afterAll(async () => {
       sources: o.result?.sources.map((s) => `${s.stance} ${s.siteName} ${s.url}`),
       tools: o.runs.flatMap(toolUses).map((t) => t.name),
       steps: o.events.filter((e) => e.event === "progress").map((e) => e.data.step),
+      // The server's own timing (no page content): per-run breakdown and the end line's ms.
+      timing: o.log.filter((l) => / (timing|end) /.test(l)).map((l) => l.replace(/^check=\S+ /, "")),
     };
   });
   const file = `/tmp/fc-live-report-${Date.now()}.json`;
-  writeFileSync(file, JSON.stringify({ report, serverLog: log.split("\n").filter((l) => !l.includes("listening")) }, null, 2));
+  const bench = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FC_BENCH_")));
+  writeFileSync(file, JSON.stringify({ bench, report, serverLog: log.split("\n").filter((l) => !l.includes("listening")) }, null, 2));
   console.log(`live report: ${file}; Claude Code runs: ${total}`);
   if (orphans.length) throw new Error(`Claude Code still ran after the suite (killed): pids ${orphans.join(", ")}`);
 });
