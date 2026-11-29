@@ -95,7 +95,13 @@ git -C "$DIR" cat-file -e "$SHA^{commit}" 2>/dev/null || { log "refused: $SHA is
 git -C "$DIR" merge-base --is-ancestor "$SHA" origin/main || { log "refused: $SHA is not on main"; exit 1; }
 if [ "$SHA" = "$PREV" ]; then log "already running $SHA"; exit 0; fi
 if git -C "$DIR" merge-base --is-ancestor "$SHA" "$PREV"; then log "skipped: $SHA is older than the running ${PREV:0:7}"; exit 0; fi
-ci_green "$SHA" || { log "refused: CI is not green on $SHA"; exit 1; }
+# GitHub's check-runs API can trail the workflow_run event by a moment: ask a few times.
+green=no
+for i in $(seq 1 "${FC_CI_TRIES:-3}"); do
+  if ci_green "$SHA"; then green=yes; break; fi
+  [ "$i" -lt "${FC_CI_TRIES:-3}" ] && sleep "${FC_CI_RETRY_SLEEP:-10}"
+done
+[ "$green" = yes ] || { log "refused: CI is not green on $SHA"; exit 1; }
 
 # Without a token the restart would fail on the new commit and again on the rollback: refuse first.
 if [ -z "${FC_RESTART_CMD:-}" ] && [ -z "${ISOMUX_AGENT_TOKEN:-}" ]; then
