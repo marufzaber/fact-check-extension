@@ -1,0 +1,1 @@
+2026-11-29 · QA Tester · #38 regressed: the schedule deploy (#61) refused every run (CI-not-green, then the apps API unreadable by the schedule's token); manual deploy until SWE One's deploy worker. Q6 updated to the no-query log format (#60).
