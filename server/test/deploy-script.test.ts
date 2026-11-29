@@ -74,6 +74,7 @@ async function deploy(sha: string, env: Record<string, string> = {}) {
       FC_APPS_API: `http://127.0.0.1:${stub.port}/apps`,
       FC_INSTALL_CMD: "true",
       FC_CI_CMD: "exit 0",
+      FC_CI_RETRY_SLEEP: "0",
       ...env,
     },
     stdout: "pipe",
@@ -98,6 +99,21 @@ describe("server/deploy.sh (#38)", () => {
     const red = await deploy(shas.B as string, { FC_CI_CMD: "exit 1" });
     expect(red).toMatchObject({ code: 1, head: shas.A });
     expect(red.out).toContain("CI is not green");
+  });
+
+  test("CI that turns green on a second look is deployed; still red after 3 looks is refused", async () => {
+    const n = join(root, "ci-calls");
+    const looks = () => (Bun.spawnSync(["sh", "-c", `cat ${n} 2>/dev/null | wc -l`]).stdout.toString().trim());
+    // Red on the first look, green on the second (the API trailing the webhook).
+    sh(`rm -f ${n}`);
+    const late = await deploy(shas.B as string, { FC_CI_CMD: `echo x >> ${n}; [ $(wc -l < ${n}) -ge 2 ]` });
+    expect(late).toMatchObject({ code: 0, head: shas.B });
+    expect(looks()).toBe("2");
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    sh(`rm -f ${n}`);
+    const red = await deploy(shas.B as string, { FC_CI_CMD: `echo x >> ${n}; exit 1` });
+    expect(red).toMatchObject({ code: 1, head: shas.A });
+    expect(looks()).toBe("3");
   });
 
   test("deploys a newer green commit and checks the public address", async () => {

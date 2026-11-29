@@ -73,7 +73,7 @@ Nothing in the code names a particular box.
 ## `server/deploy.sh`
 
 `bash <clone>/server/deploy.sh <commit sha>` updates a deploy copy of the repo (`FC_DEPLOY_DIR`, default `~/fc/deploy`) to a commit and checks it. It needs `gh` signed in, to read CI results, and an Isomux agent token in `ISOMUX_AGENT_TOKEN`, to restart the app. The script copies itself first, because it checks out a new version of its own file. It trusts nothing about the commit it's given:
-- it deploys only a full 40-character sha that is on `origin/main`, newer than what's running, and has all 3 CI checks green according to GitHub's API;
+- it deploys only a full 40-character sha that is on `origin/main`, newer than what's running, and has all 3 CI checks green according to GitHub's API (asked up to 3 times, 10 s apart, in case the API trails the webhook);
 - one deploy runs at a time (a `flock` lock); an older or already-running commit is skipped.
 
 It checks out the commit, runs `bun install --frozen-lockfile --production`, restarts the app, and polls the local `/health` with the key for up to 30 s, expecting `{"ok":true,"claude":"ready"}`.
