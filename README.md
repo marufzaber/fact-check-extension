@@ -10,7 +10,7 @@ Fact Check is a Chrome extension. Select text on Facebook, X, a news site or any
 - a confidence level (High / Medium / Low)
 - a short explanation in English, whatever language the post is in
 - a breakdown of up to 5 separate claims
-- links to the sources it actually read
+- links to the sources Claude found or opened during that check
 
 ![A finished check: an overall ⚠️ verdict with a ✅, a ❌ and a 💬 claim, and two sources](docs/images/check-result.png)
 
@@ -32,7 +32,7 @@ Progress shows live while Claude searches and reads, and most checks take 10–2
 ![The side panel mid-check, showing live steps](docs/images/check-in-progress.png)
 
 Some built-in honesty rules:
-- **No invented links.** The server drops any source Claude didn't actually open. A verdict left with no sources becomes ❔.
+- **No invented links.** The server drops any source that didn't come up in that check's own searches or page reads. A verdict left with no sources becomes ❔.
 - **No forced verdicts.** "I ate rice" is 💬 *Not checkable*, not ❌. Unsettled news is ❔, not a guess.
 - **Disagreement is shown.** When sources conflict, you see both sides.
 - **The overall verdict follows fixed rules.** The server works it out from the individual claims (opinions and personal remarks don't count), so the same post gets the same answer every time.
@@ -42,7 +42,7 @@ Some built-in honesty rules:
 
 > **Use your own Claude account and your own server.** Anthropic's terms let a Claude subscription serve only its owner. Don't share your server or your access key with anyone.
 
-This guide is for anyone with a **[Hosted Isomux](https://isomux.com)** office. Your office's AI agent does the server work. You do one copy-paste as root, then install the extension. Each check uses your own Claude plan's limits, the same plan as your Isomux agents. Checks are never stored: not in the browser, not on the server.
+This guide is for anyone with a **[Hosted Isomux](https://isomux.com)** office. Your office's AI agent does the server work. You do one copy-paste as root, then install the extension. Each check uses your own Claude plan's limits, the same plan as your Isomux agents. Results are never stored, in the browser or on the server. The server's short-lived log notes only which tools ran and which sites were read, never your text or the search words.
 
 ### What you need
 - A Hosted Isomux office. Its address looks like `https://<your-office>.isomux.app`.
