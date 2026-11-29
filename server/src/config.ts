@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { loadOrCreateKeyFile } from "./access-key.ts";
 import { join } from "node:path";
@@ -47,11 +48,39 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     claudePath: env.CLAUDE_PATH || "claude",
     claudeConfigDir: env.FC_CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"),
     checkTimeoutMs: positiveInt(env.FC_CHECK_TIMEOUT_MS, 120_000, "FC_CHECK_TIMEOUT_MS"),
-    selfHosts: (env.FC_SELF_HOSTS ?? "ai-bangla-techno-song.isomux.app")
-      .split(",")
-      .map((h) => h.trim())
-      .filter(Boolean),
+    selfHosts: env.FC_SELF_HOSTS !== undefined ? list(env.FC_SELF_HOSTS) : defaultSelfHosts(env),
   };
+}
+
+const list = (s: string) =>
+  s
+    .split(",")
+    .map((h) => h.trim())
+    .filter(Boolean);
+
+/**
+ * This box's own names, blocked for Claude Code on top of every interface address and
+ * IPv6 /64 (main.ts). An Isomux app's address is `https://<app>.<office host>`, so it
+ * gives both the app's name and the office's. FC_OFFICE_HOST overrides the office host.
+ */
+export function defaultSelfHosts(env: Record<string, string | undefined>): string[] {
+  const hosts: string[] = [];
+  let appHost = "";
+  try {
+    appHost = env.ISOMUX_APP_URL ? new URL(env.ISOMUX_APP_URL).hostname.toLowerCase() : "";
+  } catch {
+    // not a URL: nothing to learn from it
+  }
+  if (appHost) hosts.push(appHost);
+  const office = env.FC_OFFICE_HOST?.trim().toLowerCase() || officeHostOf(appHost);
+  if (office) hosts.push(office);
+  return [...new Set(hosts)];
+}
+
+/** "fact-check.office.isomux.app" → "office.isomux.app"; anything shorter than 3 labels → "". */
+export function officeHostOf(appHost: string): string {
+  const labels = appHost.split(".").filter(Boolean);
+  return labels.length >= 3 ? labels.slice(1).join(".") : "";
 }
 
 function positiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -60,3 +89,18 @@ function positiveInt(raw: string | undefined, fallback: number, name: string): n
   if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
   return n;
 }
+
+/**
+ * A start-up hint when Claude Code has no sign-in where the server looks. On Hosted
+ * Isomux, the Office-wide Claude sign-in (Integrations → Model providers) lives in
+ * ~/.claude; a Personal sign-in lives in a per-member home the server doesn't use, on
+ * purpose (it would share a live token with that member's agents). Null when signed in.
+ */
+export function signInHint(claudeConfigDir: string, exists: (p: string) => boolean = existsSync): string | null {
+  if (exists(join(claudeConfigDir, ".credentials.json"))) return null;
+  return (
+    `no Claude sign-in in ${claudeConfigDir}: /health will say signed_out. Sign in on the Office-wide card of ` +
+    "Isomux Integrations → Model providers (it uses ~/.claude), or set FC_CLAUDE_CONFIG_DIR to the folder that has the sign-in"
+  );
+}
+

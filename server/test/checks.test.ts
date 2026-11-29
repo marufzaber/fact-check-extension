@@ -34,10 +34,9 @@ function setup(fixture: string, opts: Partial<CheckRunnerOptions> = {}) {
     extraEnv: { FAKE_CLAUDE_FIXTURE: fixture, FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_LOG: logFile, ...opts.extraEnv },
   });
   runners.push(runner);
-  const fakeLog = () =>
-    existsSync(logFile)
-      ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
-      : [];
+  // The fakes append to this file while we read it, so its last line may be half-written
+  // (CI flake on #59, "Unterminated string"): use only lines that end in a newline.
+  const fakeLog = () => (existsSync(logFile) ? completeLines(readFileSync(logFile, "utf8")) : []).map((l) => JSON.parse(l) as Record<string, unknown>);
   return { runner, lines, fakeLog };
 }
 
@@ -62,6 +61,19 @@ async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]>
 
 const final = (evs: Ev[]) => evs[evs.length - 1] as Ev;
 /** The fake's pid once it has logged its start. A busy machine can take a while to start it. */
+/** The lines of a file being appended to that are finished (end in "\n"). */
+function completeLines(text: string): string[] {
+  const lines = text.split("\n");
+  lines.pop(); // "" after the last newline, or a line still being written
+  return lines.filter(Boolean);
+}
+
+test("completeLines drops a half-written last line", () => {
+  expect(completeLines("")).toEqual([]);
+  expect(completeLines('{"a":1}\n{"b":')).toEqual(['{"a":1}']);
+  expect(completeLines('{"a":1}\n\n{"b":2}\n')).toEqual(['{"a":1}', '{"b":2}']);
+});
+
 async function startedPid(fakeLog: () => Record<string, unknown>[], timeoutMs = 5000): Promise<number> {
   const t0 = Date.now();
   for (;;) {
@@ -108,10 +120,31 @@ describe("a normal check", () => {
     expect(start.envNames).not.toContain("FC_ACCESS_KEY");
     expect(start.envNames).not.toContain("NO_PROXY");
     // One log line per tool call (Q6), with no selected text.
-    expect(lines.some((l) => /^check=c_\S+ tool=WebSearch query="/.test(l))).toBe(true);
+    expect(lines.some((l) => /^check=c_\S+ tool=WebSearch$/.test(l))).toBe(true);
     expect(lines.some((l) => /^check=c_\S+ tool=WebFetch host=\S+$/.test(l))).toBe(true);
     expect(lines.some((l) => /end outcome=result attempts=1/.test(l))).toBe(true);
     expect(lines.join("\n")).not.toContain("largest country by area.");
+  });
+
+  test("the server log never holds the selection or any search words (Connoisseur, 2026-11-29)", async () => {
+    for (const [fixture, input] of [
+      ["success", TEXT],
+      ["multi-claim", { ...TEXT, text: "Dhaka is the capital of Bangladesh and the Padma Bridge is 6.15 km long." }],
+      ["invalid-output,success", { ...TEXT, text: "Mount Everest is the highest mountain above sea level." }],
+    ] as const) {
+      const { runner, lines } = setup(fixture);
+      const evs = await readAll(runner.subscribe(await startId(runner, input)));
+      const queries = evs.filter((e) => e.event === "progress" && e.data.step === "searching").map((e) => String(e.data.detail));
+      expect(queries.length).toBeGreaterThan(0);
+      const log = lines.join("\n");
+      expect(log).not.toContain(input.text);
+      for (const q of queries) expect(log).not.toContain(q);
+      // No word from the selection or a query (4+ letters, so "tool"/"host" field names can't collide).
+      const words = new Set([input.text, ...queries].join(" ").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+      const logWords = new Set(log.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+      expect([...words].filter((w) => logWords.has(w))).toEqual([]);
+      expect(lines.filter((l) => / tool=/.test(l)).every((l) => /^check=c_\S+ tool=(WebSearch|Read|WebFetch host=[a-z0-9.-]+)$/.test(l))).toBe(true);
+    }
   });
 
   test("a late subscriber gets the full replay, including the result; then the check is forgotten", async () => {
