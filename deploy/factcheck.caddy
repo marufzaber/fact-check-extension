@@ -1,13 +1,14 @@
-# Fact Check server (github.com/marufzaber/fact-check-extension). Added by Owner; not managed by the Isomux installer.
-factcheck.ai-bangla-techno-song.isomux.app {
+# Fact Check server (github.com/marufzaber/fact-check-extension). Written by deploy/setup-caddy.sh; not managed by the Isomux installer.
+# Template: setup-caddy.sh fills in the host name and the app port (its two placeholders below).
+FC_HOST {
 	tls /etc/isomux/tls/cert.pem /etc/isomux/tls/key.pem
-	reverse_proxy 127.0.0.1:21000 {
+	reverse_proxy 127.0.0.1:APP_PORT {
 		# The server counts wrong keys per address (#41): send it the real client address, never a client-supplied one.
 		header_up X-Forwarded-For {remote_host}
 	}
 }
 
 # HTTPS only: refuse plain HTTP instead of redirecting, so clients notice at once.
-http://factcheck.ai-bangla-techno-song.isomux.app {
+http://FC_HOST {
 	respond "HTTPS only" 403
 }

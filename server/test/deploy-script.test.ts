@@ -20,6 +20,7 @@ const READY = '{"ok":true,"claude":"ready"}';
 const shas: Record<string, string> = {};
 let stub: ReturnType<typeof Bun.serve>;
 let alwaysDown = false;
+let appInfo: object | null = null; // what the stub Isomux apps API says about the app
 
 beforeAll(() => {
   writeFileSync(keyFile, "k".repeat(43));
@@ -42,6 +43,7 @@ beforeAll(() => {
     fetch: async (req) => {
       const { pathname } = new URL(req.url);
       if (pathname === "/public") return new Response("", { status: 401 });
+      if (pathname === "/apps/fact-check") return appInfo === null ? new Response("", { status: 404 }) : Response.json(appInfo);
       if (pathname === "/restart") return new Response("", { status: req.headers.get("authorization") === `Bearer ${"t".repeat(40)}` ? 200 : 401 });
       if (alwaysDown) return new Response("down", { status: 502 });
       if (req.headers.get("authorization") !== `Bearer ${"k".repeat(43)}`) return new Response("", { status: 401 });
@@ -68,6 +70,7 @@ async function deploy(sha: string, env: Record<string, string> = {}) {
       FC_HEALTH_SLEEP: "0.1",
       FC_RESTART_CMD: "true",
       FC_RESTART_URL: `http://127.0.0.1:${stub.port}/restart`, // never the real Isomux API
+      FC_APPS_API: `http://127.0.0.1:${stub.port}/apps`,
       FC_INSTALL_CMD: "true",
       FC_CI_CMD: "exit 0",
       ...env,
@@ -163,6 +166,28 @@ describe("server/deploy.sh (#38)", () => {
     expect(args).not.toContain("k".repeat(43));
     expect(args).not.toContain("t".repeat(40));
     expect(r.out).not.toContain("t".repeat(40));
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
+  });
+
+  test("the public address comes from FC_PUBLIC_URL, FC_OFFICE_HOST or the app's Isomux address (generic setup)", async () => {
+    const at = async (env: Record<string, string>, info: object | null) => {
+      sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+      appInfo = info;
+      try {
+        const r = await deploy(shas.B as string, env);
+        expect(r).toMatchObject({ code: 0, head: shas.B });
+        return r.out;
+      } finally {
+        appInfo = null;
+      }
+    };
+    // The app is https://fact-check.office.invalid → the server's own address is factcheck.office.invalid.
+    expect(await at({ FC_PUBLIC_URL: "" }, { name: "fact-check", shortUrl: "https://office.invalid/fact-check", url: "https://fact-check.office.invalid" }))
+      .toContain("https://factcheck.office.invalid/health answered 000");
+    expect(await at({ FC_PUBLIC_URL: "", FC_OFFICE_HOST: "mine.invalid" }, null)).toContain("https://factcheck.mine.invalid/health answered 000");
+    // Unknown: skipped with a warning, and the deploy still counts.
+    expect(await at({ FC_PUBLIC_URL: "" }, null)).toContain("public address unknown");
+    expect(await at({ FC_PUBLIC_URL: "" }, { url: "https://localhost" })).toContain("public address unknown");
     sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
   });
 

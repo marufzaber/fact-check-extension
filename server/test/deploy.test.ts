@@ -28,15 +28,13 @@ test("deploy/run.sh starts the server the way the Isomux app does (only PORT and
   }
 });
 
-test("setup-caddy.sh installs exactly deploy/factcheck.caddy (comments aside)", () => {
-  const strip = (s: string) =>
-    s
-      .split("\n")
-      .filter((l) => l.trim() !== "" && !l.trim().startsWith("#"))
-      .join("\n");
+test("setup-caddy.sh renders deploy/factcheck.caddy itself (no embedded copy) and keeps its safety steps", () => {
   const script = readFileSync(join(ROOT, "deploy/setup-caddy.sh"), "utf8");
-  const embedded = script.slice(script.indexOf("<<'CADDY'\n") + 10, script.indexOf("\nCADDY\n"));
-  expect(strip(embedded)).toBe(strip(readFileSync(join(ROOT, "deploy/factcheck.caddy"), "utf8")));
+  const template = readFileSync(join(ROOT, "deploy/factcheck.caddy"), "utf8");
+  // One source of truth: the block comes from the template (setup-caddy.test.ts checks the rendering).
+  expect(script).not.toContain("<<'CADDY'");
+  expect(script).toContain('TEMPLATE=${FC_TEMPLATE:-$HERE/factcheck.caddy}');
+  for (const p of ["FC_HOST {", "http://FC_HOST {", "reverse_proxy 127.0.0.1:APP_PORT {", "header_up X-Forwarded-For {remote_host}"]) expect(template).toContain(p);
   // The guide's safety steps stay in the script.
-  for (const s of ["caddy validate", "undo", "systemctl is-active", "/root/Caddyfile.before-factcheck"]) expect(script).toContain(s);
+  for (const s of ["caddy validate", "undo", "systemctl is-active", "Caddyfile.before-factcheck", "BACKUP_DIR=${FC_BACKUP_DIR:-/root}"]) expect(script).toContain(s);
 });

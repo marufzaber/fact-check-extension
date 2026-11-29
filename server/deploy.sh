@@ -23,10 +23,10 @@ SHA=${1:?usage: deploy.sh <commit sha>}
 DIR=${FC_DEPLOY_DIR:-$HOME/fc/deploy}
 REPO=${FC_REPO:-marufzaber/fact-check-extension}
 APP=${FC_APP:-fact-check}
-RESTART_URL=${FC_RESTART_URL:-http://localhost:4000/api/apps/$APP/restart}
+RESTART_URL=${FC_RESTART_URL:-$APPS_API/$APP/restart}
 HEALTH_URL=${FC_HEALTH_URL:-http://127.0.0.1:21000/health}
 KEY_FILE=${FC_KEY_FILE:-$HOME/.isomux/apps/data/fact-check/access-key}
-PUBLIC_URL=${FC_PUBLIC_URL:-https://factcheck.ai-bangla-techno-song.isomux.app/health}
+APPS_API=${FC_APPS_API:-http://localhost:4000/api/apps}
 HEALTH_TRIES=${FC_HEALTH_TRIES:-30}
 HEALTH_SLEEP=${FC_HEALTH_SLEEP:-1}           # seconds between tries (tests use less)
 REQUIRED_CHECKS=${FC_REQUIRED_CHECKS:-3}
@@ -45,6 +45,20 @@ ci_green() {
   local n
   n=$(gh api "repos/$REPO/commits/$1/check-runs" --jq '[.check_runs[] | select(.status=="completed" and .conclusion=="success")] | length')
   [ "$n" -ge "$REQUIRED_CHECKS" ]
+}
+# The public health URL: FC_PUBLIC_URL, else https://factcheck.<office host>/health. The office
+# host is FC_OFFICE_HOST, else the app's own Isomux address (https://<app>.<office>) minus
+# its first label. Empty when unknown; then the (warning-only) public check is skipped.
+public_url() {
+  if [ -n "${FC_PUBLIC_URL:-}" ]; then echo "$FC_PUBLIC_URL"; return; fi
+  local office=${FC_OFFICE_HOST:-} app_host
+  if [ -z "$office" ]; then
+    app_host=$(printf 'Authorization: Bearer %s\n' "${ISOMUX_AGENT_TOKEN:-}" |
+      curl -sf -m 5 -H @- "$APPS_API/$APP" | sed -n 's|.*"url":"https://\([a-z0-9.-]*\)/\{0,1\}".*|\1|p') || true
+    case "$app_host" in *.*.*) office=${app_host#*.} ;; esac
+  fi
+  [ -n "$office" ] && echo "https://factcheck.$office/health"
+  return 0
 }
 healthy() {
   local key out
@@ -82,8 +96,13 @@ ci_green "$SHA" || { log "refused: CI is not green on $SHA"; exit 1; }
 log "deploying ${SHA:0:7} (was ${PREV:0:7})"
 if switch_to "$SHA" && healthy; then
   log "deployed ${SHA:0:7}: /health says claude: ready"
-  code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$PUBLIC_URL" || true)
-  [ "$code" = 401 ] || log "warning: the public address answered $code without a key (expected 401); check the Caddy block (docs/DEPLOY.md)"
+  public=$(public_url)
+  if [ -z "$public" ]; then
+    log "warning: public address unknown (set FC_PUBLIC_URL or FC_OFFICE_HOST); skipped its check"
+  else
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$public" || true)
+    [ "$code" = 401 ] || log "warning: $public answered $code without a key (expected 401); check the Caddy block (docs/DEPLOY.md)"
+  fi
   exit 0
 fi
 

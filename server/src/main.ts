@@ -90,6 +90,7 @@ export async function start(env: Record<string, string | undefined> = process.en
     fetch: (req, srv) => app(req, srv.requestIP(req)?.address),
   });
   console.log(`fact-check server listening on port ${server.port} (access key from ${config.accessKeySource})`);
+  console.log(`egress self-block: hosts=${config.selfHosts.join(",") || "(none)"} plus every interface address and IPv6 /64`);
   return {
     server,
     runner,

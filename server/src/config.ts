@@ -47,11 +47,39 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     claudePath: env.CLAUDE_PATH || "claude",
     claudeConfigDir: env.FC_CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"),
     checkTimeoutMs: positiveInt(env.FC_CHECK_TIMEOUT_MS, 120_000, "FC_CHECK_TIMEOUT_MS"),
-    selfHosts: (env.FC_SELF_HOSTS ?? "ai-bangla-techno-song.isomux.app")
-      .split(",")
-      .map((h) => h.trim())
-      .filter(Boolean),
+    selfHosts: env.FC_SELF_HOSTS !== undefined ? list(env.FC_SELF_HOSTS) : defaultSelfHosts(env),
   };
+}
+
+const list = (s: string) =>
+  s
+    .split(",")
+    .map((h) => h.trim())
+    .filter(Boolean);
+
+/**
+ * This box's own names, blocked for Claude Code on top of every interface address and
+ * IPv6 /64 (main.ts). An Isomux app's address is `https://<app>.<office host>`, so it
+ * gives both the app's name and the office's. FC_OFFICE_HOST overrides the office host.
+ */
+export function defaultSelfHosts(env: Record<string, string | undefined>): string[] {
+  const hosts: string[] = [];
+  let appHost = "";
+  try {
+    appHost = env.ISOMUX_APP_URL ? new URL(env.ISOMUX_APP_URL).hostname.toLowerCase() : "";
+  } catch {
+    // not a URL: nothing to learn from it
+  }
+  if (appHost) hosts.push(appHost);
+  const office = env.FC_OFFICE_HOST?.trim().toLowerCase() || officeHostOf(appHost);
+  if (office) hosts.push(office);
+  return [...new Set(hosts)];
+}
+
+/** "fact-check.office.isomux.app" → "office.isomux.app"; anything shorter than 3 labels → "". */
+export function officeHostOf(appHost: string): string {
+  const labels = appHost.split(".").filter(Boolean);
+  return labels.length >= 3 ? labels.slice(1).join(".") : "";
 }
 
 function positiveInt(raw: string | undefined, fallback: number, name: string): number {

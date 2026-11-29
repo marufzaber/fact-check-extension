@@ -19,9 +19,9 @@ Decided 2026-11-28 with Connoisseur, so that Owner never has to invent a key.
 
 ## The Caddy block
 
-[`deploy/factcheck.caddy`](../deploy/factcheck.caddy) is installed as `/etc/caddy/factcheck.caddy`, with `APP_PORT` replaced by the app's port. The installer-managed `/etc/caddy/Caddyfile` gets one extra line at the end: `import /etc/caddy/factcheck.caddy`.
+[`deploy/factcheck.caddy`](../deploy/factcheck.caddy) is a template: `deploy/setup-caddy.sh` installs it as `/etc/caddy/factcheck.caddy`, with `FC_HOST` replaced by `factcheck.<office host>` and `APP_PORT` by the app's port. The installer-managed `/etc/caddy/Caddyfile` gets one extra line at the end: `import /etc/caddy/factcheck.caddy`.
 
-- **HTTPS**: reuses the box's wildcard certificate (`/etc/isomux/tls/`, covers `*.ai-bangla-techno-song.isomux.app`, renewed by Isomux). Plain HTTP gets `403` rather than a redirect.
+- **HTTPS**: reuses the box's wildcard certificate (`/etc/isomux/tls/`, covers `*.<office host>`, e.g. `*.ai-bangla-techno-song.isomux.app`, renewed by Isomux). Plain HTTP gets `403` rather than a redirect.
 - **Client address**: `header_up X-Forwarded-For {remote_host}` overwrites whatever the client sent. The server trusts only the *last* X-Forwarded-For entry, and only from a loopback peer (`server/src/client-ip.ts`), so the #41 limit counts real addresses and a stranger can't lock Owner out or dodge the limit.
 - **Most specific host wins**: Caddy routes `factcheck.…` to this block before the `*.…` wildcard that goes to Isomux. Don't name an Isomux app `factcheck`.
 - **Reload**: the installer's Caddy runs with `admin off`, so `caddy reload` doesn't work. Use `systemctl restart caddy` (the office blinks for about a second).
@@ -38,14 +38,23 @@ Done on 2026-11-28. The steps are kept here so they can be repeated, for example
    `ssh -i <path to your key file> root@ai-bangla-techno-song.isomux.app`
    On a Mac you can type `ssh -i `, drag the key file from Finder into the window, then type ` root@ai-bangla-techno-song.isomux.app`.
    - If you only have the key as text (in a notes app), save it as a file first. Paste `mkdir -p ~/.ssh && pbpaste > ~/.ssh/isomux-admin && echo >> ~/.ssh/isomux-admin && chmod 600 ~/.ssh/isomux-admin` into Terminal **without pressing Enter**, copy the key from your notes, *then* press Enter. `pbpaste` saves whatever is on the clipboard at that moment.
-2. Paste the whole of [`deploy/setup-caddy.sh`](../deploy/setup-caddy.sh), wrapped as `bash <<'SETUP'` … `SETUP` so an error can't end your SSH session. Or copy the file to the box and run `bash setup-caddy.sh`.
+2. Run the script straight from the deploy copy on the box (nothing is downloaded):
+   `bash /home/isomux/fc/deploy/deploy/setup-caddy.sh 21000`
+   - Usage: `setup-caddy.sh <app port> [office host]`. The port is the app's (Isomux **Apps** page). The office host is detected from the box's wildcard certificate (the `*.<host>` name in `/etc/isomux/tls/cert.pem`), or else the Caddyfile's `*.<host>` site. If it finds none or several, it asks you to give it, e.g. `… 21000 ai-bangla-techno-song.isomux.app`.
+   - It refuses, changing nothing, if the port is missing or invalid, or if nothing answers `401` on `127.0.0.1:<port>/health` (the app must be running first).
    - It backs up the Caddyfile, writes `/etc/caddy/factcheck.caddy`, adds the `import` line once, and validates.
    - **If Caddy rejects the change, it undoes it and restarts nothing.**
    - Otherwise it restarts Caddy, and undoes the change if Caddy doesn't come back.
-   - Finally it checks that the address answers `401` and shows the access key.
+   - Finally it prints the address (`https://factcheck.<office host>`), checks that it answers `401`, and shows the access key.
 3. Save the access key in your password manager, type `exit`, and enter the key in the extension's Settings with the address `https://factcheck.ai-bangla-techno-song.isomux.app`.
 
 **To undo:** connect as in step 1, then run `cp /root/Caddyfile.before-factcheck /etc/caddy/Caddyfile && rm /etc/caddy/factcheck.caddy && systemctl restart caddy`.
+
+## What the server and the deploy script detect
+
+Nothing in the code names Owner's box, so another Hosted Isomux customer can run the same setup.
+- **The server's self-block** (#28): Claude Code can never reach this box. Every interface address and each global IPv6 /64 is blocked, plus the box's names: `FC_SELF_HOSTS` (comma-separated) if set, otherwise the app's own name and its office's, taken from `ISOMUX_APP_URL` (`https://<app>.<office host>`). `FC_OFFICE_HOST` overrides the office part. The server logs the names at start (`egress self-block: hosts=…`).
+- **`server/deploy.sh`'s public check** (a warning only): `FC_PUBLIC_URL` if set, otherwise `https://factcheck.<office host>/health`. The office host is `FC_OFFICE_HOST`, or else the app's address from the Isomux apps API minus its first label. If neither is known, the check is skipped with a warning.
 
 ## Certificate renewal
 
