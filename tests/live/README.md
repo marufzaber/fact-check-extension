@@ -24,7 +24,7 @@ installed `claude` unchanged and copies its stdin and stdout there, so the tests
 real tool log themselves instead of trusting the server's parser. **The recordings are
 unscrubbed**: they're deleted when the suite ends, unless `FC_LIVE_KEEP=1` keeps them in
 `/tmp/fc-live-*` for debugging. Never commit them. A short report (verdicts,
-sources, tools, steps, server log) goes to `/tmp/fc-live-report-<time>.json`.
+sources, tools, steps, each explanation with its sentence count and whether the server trimmed it, server log) goes to `/tmp/fc-live-report-<time>.json`.
 
 Overrides: `FC_LIVE_CLAUDE_PATH` (the claude to run), `FC_LIVE_CLAUDE_CONFIG_DIR`.
 Point `FC_LIVE_CLAUDE_PATH` at a script that runs `tests/fake-claude/claude` to try the
