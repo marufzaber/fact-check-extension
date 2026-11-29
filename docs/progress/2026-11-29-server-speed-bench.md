@@ -1,0 +1,45 @@
+# 2026-11-29 · server/speed-bench (SWE Two): speed measurements, task 1f0c6395
+
+Owner wants faster checks (today ~10–17 s). This PR adds measurement only. **Nothing changes by default**; Connoisseur
+picks what ships from the numbers below.
+
+## What's in it
+- `server/src/timing.ts`: one `check=… timing attempt=N …` log line per Claude Code run. Start-up (spawn → init),
+  first model output, each tool's duration, tool rounds, writing time, validation, turns, API time, token counts.
+  Times, tool names and counts only: no query, URL or selected text (unit-tested on a real recording).
+- `FC_BENCH_MODEL` (sonnet|haiku), `FC_BENCH_EFFORT` (low…max), `FC_BENCH_SYSTEM_PROMPT` (append|replace) and
+  `FC_BENCH_PROMPT` (parallel-search, fetch-when-needed). Allowlisted values; unset = today's argv and prompt.
+  Prompt tweaks edit step 3 only (tested) and throw if their anchor text is gone. Tools, `--restricted`,
+  `--safe-mode`, the egress proxy and the untrusted-data blocks are unchanged in every variant.
+- The live suite passes `FC_BENCH_*` to its server and keeps each case's timing lines in its report.
+  `scripts/bench-summary.ts` turns reports into the table below.
+
+## Results (2026-11-29, `make live`, 9 cases, 3 at a time, one run per variant)
+Time is the server's own `end … ms=`. p90 is nearest-rank, which with 9 checks is the slowest one. "Same verdict" means
+each case's overall verdict matches the baseline's.
+
+| variant | median | p90 | same verdict | live tests | searches | fetches | tool rounds/run | Claude runs |
+|---|---|---|---|---|---|---|---|---|
+| baseline (main) | 13.0 s | 25.5 s | 9/9 | 37/37 | 13 | 4 | 1.3 | 9 |
+| (c) `--effort low` | 13.0 s | 24.4 s | 9/9 | 37/37 | 15 | 0 | 1.1 | 9 |
+| (e) `--system-prompt` (replace the default prompt) | 16.8 s | 80.7 s | 9/9 | **36/37** (#13: personal claim no longer first) | 13 | 7 | 1.8 | 9 |
+| (f) `--model haiku` | 17.9 s | 29.3 s | **8/9** (Padma 6.15 km → partly correct) | 37/37 | 17 | 12 | 1.9 | 9 |
+| (a)+(b) prompt: parallel searches, fetch only when needed | **11.8 s** | **15.7 s** | 9/9 | 37/37 | 13 | 0 | 1.0 | 9 |
+| (a)+(b)+(c) | 13.2 s | 27.8 s | 9/9 | 37/37 | 16 | 0 | 1.1 | **10** (one non-JSON reply, retried) |
+
+The free sample from 2026-11-28 13:59 (same prompt and args as main) had a 13.2 s median, so the baseline is stable day to day.
+
+Measured without model calls, or from the timing lines:
+- (d) **warm process:** start-up is 0.83 s median (0.66–2.67 s; the high values are when 3 checks start at once).
+  A process already waiting on stdin takes 0.1–0.2 s after its input arrives. So (d) saves ~0.7 s, and it can't change
+  verdicts (same binary, argv and prompt). Not built.
+- **Not on the list, found in the timings:** the server waits for Claude Code to exit after its `result` message.
+  That's 0.57 s median (0.41–0.92 s, n=53), partly the live suite's recorder. Acting on the result message would save
+  most of it, with no change to Claude's behaviour. Not built.
+
+Where a typical check's time goes (Russia, baseline, 12.6 s): start-up 0.8 s (2.3 s here, with 3 starting at once),
+first tool call after 1.7 s more, **one WebSearch 4.3 s**, writing the JSON 3.7 s, exit 0.5 s.
+Searches are 4–6.5 s each and the model already sends them in parallel. Fetches add a whole extra round, which is
+the p90 tail.
+
+Budget: 55 Claude Code runs of the 60 allowed (6 runs of 9 checks, plus 1 retry), none over 20 per run.
