@@ -12,7 +12,7 @@ describe("loadConfig", () => {
       claudeConfigDir: "/home/x/.claude",
       checkTimeoutMs: 120_000,
       selfHosts: [], // no ISOMUX_APP_URL: only the interface addresses are blocked (main.ts)
-      variant: { model: "sonnet", replaceSystemPrompt: false, promptTweaks: [] },
+      variant: { model: "sonnet", replaceSystemPrompt: false },
     });
   });
 
@@ -22,12 +22,11 @@ describe("loadConfig", () => {
       FC_BENCH_MODEL: "haiku",
       FC_BENCH_EFFORT: "low",
       FC_BENCH_SYSTEM_PROMPT: "replace",
-      FC_BENCH_PROMPT: " parallel-search, fetch-when-needed ",
     });
-    expect(c.variant).toEqual({ model: "haiku", effort: "low", replaceSystemPrompt: true, promptTweaks: ["parallel-search", "fetch-when-needed"] });
-    expect(describeVariant(c.variant)).toBe("model=haiku effort=low system_prompt=replace prompt=parallel-search,fetch-when-needed");
+    expect(c.variant).toEqual({ model: "haiku", effort: "low", replaceSystemPrompt: true });
+    expect(describeVariant(c.variant)).toBe("model=haiku effort=low system_prompt=replace");
     const d = loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_BENCH_MODEL: "", FC_BENCH_SYSTEM_PROMPT: "append" });
-    expect(describeVariant(d.variant)).toBe("model=sonnet effort=default system_prompt=append prompt=base");
+    expect(describeVariant(d.variant)).toBe("model=sonnet effort=default system_prompt=append");
   });
 
   test("FC_BENCH_* reject anything outside their lists", () => {
@@ -36,7 +35,6 @@ describe("loadConfig", () => {
       ["FC_BENCH_MODEL", "claude-sonnet-5-5 --dangerously-skip-permissions"],
       ["FC_BENCH_EFFORT", "none"],
       ["FC_BENCH_SYSTEM_PROMPT", "drop"],
-      ["FC_BENCH_PROMPT", "parallel-search,anything"],
     ] as const) {
       expect(() => loadConfig({ FC_ACCESS_KEY: TEST_KEY, [k]: v })).toThrow(k);
     }

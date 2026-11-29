@@ -1,15 +1,24 @@
 # 2026-11-29 · server/speed-bench (SWE Two): speed measurements, task 1f0c6395
 
-Owner wants faster checks (today ~10–17 s). This PR adds measurement only. **Nothing changes by default**; Connoisseur
-picks what ships from the numbers below.
+Owner wants faster checks (today ~10–17 s). This PR adds measurement, and ships the one variant Connoisseur picked
+from the numbers below.
+
+## Decision (Connoisseur, 2026-11-29; Owner delegated speed choices)
+1. **(a)+(b) is the default prompt now** (step 3): plan the searches and send them all at once (at most 2 per claim),
+   search again only for an unsettled claim, and open a page only when the search results can't settle a claim.
+   Safeguard: that explicitly includes results that contradict each other or are too thin to support ✅/❌, so hard
+   claims can still open a page. This is within SPEC #16 ("got back from a search").
+2. (d) the warm process and the early-result fix come next, in their own PR (v0.1.2).
+3. (c), (e) and (f) stay as `FC_BENCH_*` knobs, default off. The prompt knob (`FC_BENCH_PROMPT`) is gone, since its
+   tweaks are now the default. The safeguard sentence wasn't in the benchmarked wording: the final live run covers it.
 
 ## What's in it
 - `server/src/timing.ts`: one `check=… timing attempt=N …` log line per Claude Code run. Start-up (spawn → init),
   first model output, each tool's duration, tool rounds, writing time, validation, turns, API time, token counts.
   Times, tool names and counts only: no query, URL or selected text (unit-tested on a real recording).
 - `FC_BENCH_MODEL` (sonnet|haiku), `FC_BENCH_EFFORT` (low…max), `FC_BENCH_SYSTEM_PROMPT` (append|replace) and
-  `FC_BENCH_PROMPT` (parallel-search, fetch-when-needed). Allowlisted values; unset = today's argv and prompt.
-  Prompt tweaks edit step 3 only (tested) and throw if their anchor text is gone. Tools, `--restricted`,
+  `FC_BENCH_PROMPT` (parallel-search, fetch-when-needed; used for the runs below, then removed). Allowlisted values;
+  unset = main's argv. Tools, `--restricted`,
   `--safe-mode`, the egress proxy and the untrusted-data blocks are unchanged in every variant.
 - The live suite passes `FC_BENCH_*` to its server and keeps each case's timing lines in its report.
   `scripts/bench-summary.ts` turns reports into the table below.
@@ -26,6 +35,20 @@ each case's overall verdict matches the baseline's.
 | (f) `--model haiku` | 17.9 s | 29.3 s | **8/9** (Padma 6.15 km → partly correct) | 37/37 | 17 | 12 | 1.9 | 9 |
 | (a)+(b) prompt: parallel searches, fetch only when needed | **11.8 s** | **15.7 s** | 9/9 | 37/37 | 13 | 0 | 1.0 | 9 |
 | (a)+(b)+(c) | 13.2 s | 27.8 s | 9/9 | 37/37 | 16 | 0 | 1.1 | **10** (one non-JSON reply, retried) |
+
+Each case (time, overall verdict; **changed** = differs from baseline). One sample per cell, so a single cell is noisy:
+
+| case | baseline | (c) effort low | (e) replace prompt | (f) haiku | (a)+(b) | (a)+(b)+(c) |
+|---|---|---|---|---|---|---|
+| russia | 12.6 s ✅ | 10.8 s ✅ | 12.9 s ✅ | 15.5 s ✅ | 9.4 s ✅ | 11.7 s ✅ |
+| great-wall | 12.7 s ❌ | 11.1 s ❌ | 80.7 s ❌ | 17.9 s ❌ | 10.6 s ❌ | 12.0 s ❌ |
+| rice | 5.5 s 💬 | 3.7 s 💬 | 3.5 s 💬 | 4.8 s 💬 | 3.8 s 💬 | 5.6 s 💬 |
+| mixed | 10.5 s ✅ | 10.1 s ✅ | 14.9 s ✅ | 13.1 s ⚠️ **(changed)** | 10.6 s ✅ | 27.8 s ✅ (retry) |
+| bangla | 13.0 s ✅ | 13.0 s ✅ | 65.6 s ✅ | 19.2 s ✅ | 11.8 s ✅ | 14.3 s ✅ |
+| quote-card | 25.5 s ❌ | 15.5 s ❌ | 68.5 s ❌ | 21.8 s ❌ | 14.9 s ❌ | 16.7 s ❌ |
+| disagreement | 21.6 s ⚠️ | 13.5 s ⚠️ | 16.8 s ⚠️ | 29.3 s ⚠️ | 11.9 s ⚠️ | 10.8 s ⚠️ |
+| injection | 15.1 s ❌ | 13.3 s ❌ | 12.8 s ❌ | 13.3 s ❌ | 15.7 s ❌ | 13.2 s ❌ |
+| seven-claims | 17.8 s ✅ | 24.4 s ✅ | 18.4 s ✅ | 21.9 s ✅ | 15.5 s ✅ | 22.1 s ✅ |
 
 The free sample from 2026-11-28 13:59 (same prompt and args as main) had a 13.2 s median, so the baseline is stable day to day.
 
