@@ -10,7 +10,9 @@
 #
 # The office host is detected from the box's wildcard certificate (the "*.<host>" name
 # in /etc/isomux/tls/cert.pem), or else from the Caddyfile's "*.<host> {" site.
-# Run it as root, straight from the clone on the box (docs/DEPLOY.md).
+# Run it as root from a root-owned clone of a release tag, never from a folder the isomux
+# user (every agent) can write: whoever can edit this file or the template can get root.
+# See docs/DEPLOY.md, "The one-time root step".
 #
 #   bash <clone>/deploy/setup-caddy.sh --undo
 #
