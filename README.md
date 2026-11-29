@@ -56,8 +56,8 @@ Open any Claude agent in your office and send it this message, word for word:
 > Please set up the Fact Check server from https://github.com/marufzaber/fact-check-extension for me, following "Set it up yourself on Isomux" in its README and docs/DEPLOY.md:
 > 1. Clone the latest release tag into `~/fact-check` and run `bun install --frozen-lockfile --production` there.
 > 2. Register an Isomux app named `fact-check` with the command `sh deploy/run.sh` and the working folder `~/fact-check`, then start it.
-> 3. Check that `http://127.0.0.1:<app port>/health` answers 401 without a key.
-> 4. Tell me the app port and the exact root command for step 2 of the README. Don't show me the access key; the root step shows it.
+> 3. Check that `http://127.0.0.1:<app port>/health` answers 401 without a key, and, with the key from the app's data folder (never print it), `{"ok":true,"claude":"ready"}`. If it says `signed_out`, tell me to sign Claude in under Integrations → Providers.
+> 4. Tell me the exact root command for step 2 of the README, using the port Isomux assigned to this app. Don't show me the access key; the root step shows it.
 
 The agent replies with a port number (for example `21000`) and a command like:
 `bash /home/isomux/fact-check/deploy/setup-caddy.sh 21000`
