@@ -57,10 +57,9 @@ Open any Claude agent in your office and send it this message, word for word:
 > 1. Clone the latest release tag into `~/fact-check` and run `bun install --frozen-lockfile --production` there.
 > 2. Register an Isomux app named `fact-check` with the command `sh deploy/run.sh` and the working folder `~/fact-check`, then start it.
 > 3. Check that `http://127.0.0.1:<app port>/health` answers 401 without a key, and, with the key from the app's data folder (never print it), `{"ok":true,"claude":"ready"}`. If it says `signed_out`, tell me to sign Claude in on the Office-wide card under Integrations → Model providers.
-> 4. Tell me the exact root command for step 2 of the README, using the port Isomux assigned to this app. Don't show me the access key; the root step shows it.
+> 4. Tell me the release tag you cloned and the port Isomux assigned to this app. Don't show me the access key; the root step shows it.
 
-The agent replies with a port number (for example `21000`) and a command like:
-`bash /home/isomux/fact-check/deploy/setup-caddy.sh 21000`
+The agent replies with a release tag (for example `v0.1.1`) and a port number (for example `21000`). Write both down.
 
 *Why a root step?* Isomux app addresses only open for people signed in to your office, and the extension can't sign in. So the server needs its own address, which takes one change to the web server as root.
 
@@ -68,14 +67,18 @@ The agent replies with a port number (for example `21000`) and a command like:
 1. On your computer, open **Terminal** (Mac) or **PowerShell** (Windows), and connect as root with your administrator key file:
    `ssh -i <path to your key file> root@<your-office>.isomux.app`
    On a Mac you can type `ssh -i `, drag the key file from Finder into the window, then type ` root@<your-office>.isomux.app` and press Enter.
-2. Paste the command your agent gave you in step 1 and press Enter. The script:
+2. Paste this command, with **your tag and port** from step 1 in place of `v0.1.1` and `21000`, and press Enter:
+   ```
+   rm -rf /root/fact-check-setup && git clone -q --depth 1 --branch v0.1.1 https://github.com/marufzaber/fact-check-extension /root/fact-check-setup && bash /root/fact-check-setup/deploy/setup-caddy.sh 21000
+   ```
+   Root runs a fresh copy of the release from GitHub, not the agent's copy, which your agents could change. The script:
    - adds the address `https://factcheck.<your-office>.isomux.app`, reusing your office's existing HTTPS certificate;
    - checks the change, and **undoes it by itself** if anything goes wrong;
    - ends with `DONE. The Fact Check address is https://factcheck.<your-office>.isomux.app and answers 401 (401 means it works).`, followed by **your access key**.
 3. **Save the access key in your password manager.** It's the password that lets your extension, and only your extension, use your Claude plan. Then type `exit`.
 
 To undo it later, connect again as root and run the same script with `--undo`, for example:
-`bash /home/isomux/fact-check/deploy/setup-caddy.sh --undo`
+`bash /root/fact-check-setup/deploy/setup-caddy.sh --undo`
 It removes only what setup added, and it's safe however many times you ran setup.
 
 ### Step 3: Install the extension (5 minutes)
