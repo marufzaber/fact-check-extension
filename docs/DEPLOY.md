@@ -38,8 +38,11 @@ Start the app first: the script refuses if nothing answers on its port.
    `ssh -i <path to your key file> root@<your-office>`
    On a Mac you can type `ssh -i `, drag the key file from Finder into the window, then type ` root@<your-office>`.
    - If you only have the key as text (in a notes app), save it as a file first. Paste `mkdir -p ~/.ssh && pbpaste > ~/.ssh/isomux-admin && echo >> ~/.ssh/isomux-admin && chmod 600 ~/.ssh/isomux-admin` into Terminal **without pressing Enter**, copy the key from your notes, *then* press Enter. `pbpaste` saves whatever is on the clipboard at that moment.
-2. Run the script straight from your clone on the box (nothing is downloaded):
-   `bash <path to your clone>/deploy/setup-caddy.sh <app port>`
+2. Get the script into a folder only root can write, from a release tag, and run it from there:
+   `git clone --depth 1 --branch v0.1.1 https://github.com/marufzaber/fact-check-extension /root/fact-check-setup`
+   `bash /root/fact-check-setup/deploy/setup-caddy.sh <app port>`
+   - **Never run it, as root, from the app's clone** (for example `/home/isomux/…`). Every agent on the box runs as the `isomux` user and can write there. An agent that had been tricked (by a page it read, say) could change the script or the Caddy template, and get root or a route around the office sign-in the next time you run it. The script reads its template from its own folder, so a root-owned clone keeps both out of reach.
+   - Use your own fork's address instead if you run one, and a newer tag when there is one. To update an earlier setup clone: `rm -rf /root/fact-check-setup`, then clone again.
    - Usage: `setup-caddy.sh <app port> [office host]`. The office host is detected from the box's wildcard certificate (the `*.<host>` name in `/etc/isomux/tls/cert.pem`), or else from the Caddyfile's `*.<host>` site. If it finds none, or several, it asks you to give it.
    - It refuses, changing nothing, if the port is missing or invalid, the host is invalid, or nothing answers `401` on `127.0.0.1:<app port>/health`.
    - It keeps the Caddyfile as it was before the first run in `/root/Caddyfile.before-factcheck`, writes `/etc/caddy/factcheck.caddy`, adds the `import` line once, and validates.
@@ -48,7 +51,7 @@ Start the app first: the script refuses if nothing answers on its port.
    - Running it again (say, after an Isomux upgrade dropped the `import` line) is safe.
 3. Save the access key in your password manager, type `exit`, and enter the key and the address in the extension's Settings.
 
-**To undo:** connect as in step 1, then run `bash <path to your clone>/deploy/setup-caddy.sh --undo`. It removes the `import` line and `/etc/caddy/factcheck.caddy`, validates and restarts Caddy, and keeps the rest of the Caddyfile as it is now. That's safe after any number of setup runs. The app itself keeps running.
+**To undo:** connect as in step 1, then run `bash /root/fact-check-setup/deploy/setup-caddy.sh --undo` (clone it again as in step 2 if it's gone). It removes the `import` line and `/etc/caddy/factcheck.caddy`, validates and restarts Caddy, and keeps the rest of the Caddyfile as it is now. That's safe after any number of setup runs. The app itself keeps running.
 
 ## If an Isomux upgrade rewrites the Caddyfile
 
@@ -93,7 +96,7 @@ The maintainers' box, for this repository. Nothing here applies to your own copy
 
 - **Box:** `ai-bangla-techno-song.isomux.app`. Server address `https://factcheck.ai-bangla-techno-song.isomux.app`, decided by Owner on 2026-11-28 (SPEC §5).
 - **App:** `fact-check` on port **21000**, run in the deploy copy `~/fc/deploy`, which continuous deploy keeps on `main`.
-- **Root step:** done by Owner on 2026-11-28, as `bash /home/isomux/fc/deploy/deploy/setup-caddy.sh 21000`. The certificate in use then was valid until 2027-02-07.
+- **Root step:** done by Owner on 2026-11-28 with the earlier, pasted version of the script (port 21000). To repeat or undo it, use step 2's root-owned clone with port `21000`. The certificate in use then was valid until 2027-02-07.
 - **The access key** was made by the server on first start, and Owner keeps it. Decided 2026-11-28 with Connoisseur, so that Owner never has to invent a key.
 
 ### Continuous deploy (T1.6, SPEC #38)
