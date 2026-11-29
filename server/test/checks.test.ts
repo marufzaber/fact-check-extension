@@ -534,6 +534,42 @@ describe("speed: one warm Claude Code process for the next check", () => {
     expect(timingOf(lines, id)).toContain(" start=warm ");
   });
 
+  test("SWE One's lifecycle points: a fresh empty folder per check, the image there before the input, one check per process", async () => {
+    const { runner, fakeLog } = setup("success", { warmIdleMs: 10_000 });
+    const texts = ["First check: Russia is the largest country by area.", "Second check: the Padma Bridge is 6.15 km long."];
+    for (const text of texts) await readAll(runner.subscribe(await startId(runner, { ...TEXT, text })));
+    const img = await startId(runner, { kind: "image", image: { mediaType: "image/png", bytes: new Uint8Array(PNG) }, ...ctx });
+    await readAll(runner.subscribe(img));
+    const starts = fakeLog().filter((l) => l.event === "start") as { pid: number; cwd: string; prompt: string; cwdFiles: string[] }[];
+    expect(starts).toHaveLength(3);
+    // Each run: its own process and folder; a text check's folder is empty; an image check's holds only its image
+    // when the process gets its input.
+    expect(new Set(starts.map((s) => s.pid)).size).toBe(3);
+    expect(new Set(starts.map((s) => s.cwd)).size).toBe(3);
+    expect(starts[0]!.cwdFiles).toEqual([]);
+    expect(starts[1]!.cwdFiles).toEqual([]);
+    expect(starts[2]!.cwdFiles).toEqual(["image.png"]);
+    // Nothing from one check reaches the next: each process got exactly its own message, once.
+    expect(starts[0]!.prompt).toContain(texts[0]);
+    expect(starts[0]!.prompt).not.toContain(texts[1]!);
+    expect(starts[1]!.prompt).toContain(texts[1]);
+    expect(starts[1]!.prompt).not.toContain(texts[0]!);
+    expect(starts[2]!.prompt).not.toMatch(/First check|Second check/);
+    // And every process that ran a check has exited.
+    expect(
+      await eventually(() =>
+        starts.every((s) => {
+          try {
+            process.kill(s.pid, 0);
+            return false;
+          } catch {
+            return true;
+          }
+        }),
+      ),
+    ).toBe(true);
+  });
+
   test("unused for warmIdleMs, it is stopped and the next check starts cold", async () => {
     const { runner, lines } = setup("success", { warmIdleMs: 300 });
     await readAll(runner.subscribe(await startId(runner)));

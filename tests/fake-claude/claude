@@ -105,6 +105,11 @@ async function readStdin({ waitForEof, firstDataMs = Infinity }) {
   return chunks.join("");
 }
 
+// What the folder held when this run got its input (tests check each check starts in a fresh folder).
+function cwdFiles() {
+  try { return readdirSync(process.cwd()).sort(); } catch { return null; }
+}
+
 function promptFromStreamJsonInput(raw) {
   const parts = [];
   for (const line of raw.split("\n")) {
@@ -392,7 +397,7 @@ async function main() {
   const { name, index } = chooseFixture(prompt);
   logLine({
     event: "start", pid: process.pid, index, fixture: name, argv, cwd: process.cwd(),
-    promptArg: promptArg ?? null, stdin, prompt, envNames: Object.keys(env).sort(), startedAt: new Date().toISOString(),
+    promptArg: promptArg ?? null, stdin, prompt, cwdFiles: cwdFiles(), envNames: Object.keys(env).sort(), startedAt: new Date().toISOString(),
   });
 
   let exiting = false;
