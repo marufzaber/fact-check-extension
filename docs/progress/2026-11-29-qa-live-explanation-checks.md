@@ -1,0 +1,1 @@
+2026-11-29 · QA Tester · #8 after the server trim (#73): the live suite checks independently that the explanation ends at a real sentence end (`brokenEnding`, unit-tested in make check), and the live report keeps each explanation, its sentence count and the trim flag. Fake-Claude README: "3 live pids" now reads as #33 clarified in #69.

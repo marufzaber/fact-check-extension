@@ -309,6 +309,27 @@ export function sentences(s: string): number {
 }
 
 /**
+ * #8, checked independently of server/src/sentences.ts: since the server trims with that splitter,
+ * the 2–4 count can't catch a splitter that cuts mid-sentence. A trimmed (or any) explanation must
+ * end at real sentence-final punctuation, not on an abbreviation or an initial. Reasons, or null.
+ * Written from scratch here, not copied from the server's list: words that can't end a sentence
+ * (titles, "c. 1500", "p. 12"…). Left out because they can end one: "No.", "Inc."/"Ltd."/"Co.",
+ * "Jr."/"Sr.", "St." (Main St.), "ft.", "etc.", capital single letters ("vitamin C."), months.
+ */
+const NOT_A_SENTENCE_END = new Set(
+  "mr mrs ms dr prof mt gen lt col sgt capt gov sen rep vs approx ca cf est incl excl esp fl al fig figs vol pp".split(" "),
+);
+export function brokenEnding(explanation: string): string | null {
+  const s = explanation.trim();
+  if (!/[.!?…।]["”’)\]]*$/.test(s)) return "doesn't end with . ! ? or …";
+  const last = (s.replace(/["”’)\]]+$/, "").split(/\s+/).pop() ?? "").replace(/^["“‘(\[]+/, "");
+  if (!/^[A-Za-z]+\.$/.test(last)) return null; // "…km².", "…U.S.", "…?!" and the like are fine
+  const word = last.slice(0, -1);
+  if (/^[a-z]$/.test(word) || NOT_A_SENTENCE_END.has(word.toLowerCase())) return `ends on the abbreviation "${last}"`;
+  return null;
+}
+
+/**
  * API.md rule 7 (#42): the overall verdict from the claims, first matching row wins.
  * Written from the table, not copied from the server.
  */

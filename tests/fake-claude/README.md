@@ -65,7 +65,7 @@ The file's `exitCode` (default 0) is the exit code. Like every real run, a fixtu
 | `FAKE_CLAUDE_IGNORE_SIGTERM` | `1` = ignore SIGTERM, so tests can prove the server escalates to SIGKILL within 3 s (#21) |
 | `FAKE_CLAUDE_AUTH` | `signed_out` makes `claude auth status` report `loggedIn: false` (exit 0, like the real one) (#31) |
 
-How tests use the log: no `start` line after a 401 (#25); two `start` lines for one check after invalid output (#32); never more than 3 live `pid`s (#33); `argv`, `cwd` and `envNames` for the sandbox rules (#28); `pid` gone within 3 s of cancel (#21).
+How tests use the log: no `start` line after a 401 (#25); two `start` lines for one check after invalid output (#32); never more than 3 live `pid`s for checks that have not sent a result (#33 as clarified in #69: a finished check may linger briefly while it exits); `argv`, `cwd` and `envNames` for the sandbox rules (#28); `pid` gone within 3 s of cancel (#21).
 
 ## Like the real command line
 

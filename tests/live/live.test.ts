@@ -16,6 +16,7 @@ import {
   nonLatinLetters,
   norm,
   sentences,
+  brokenEnding,
   sourcesOf,
   startLiveServer,
   textBody,
@@ -97,6 +98,10 @@ afterAll(async () => {
       runs: o.runs.length,
       error: o.error?.code,
       overall: o.result?.overall.verdict,
+      // #8 diagnosis: Claude's explanation (fixture-based, no page content), its count, and whether the server trimmed it.
+      explanation: o.result?.overall.explanation,
+      sentences: o.result ? sentences(o.result.overall.explanation) : undefined,
+      trimmed: o.log.some((l) => / result .*\bexplanation_trimmed=1\b/.test(l)),
       claimsFound: o.result?.claimsFound,
       claims: o.result?.claims.map((cl) => `${cl.verdict}${cl.notCheckableType ? `/${cl.notCheckableType}` : ""}: ${cl.summary}`),
       sources: o.result?.sources.map((s) => `${s.stance} ${s.siteName} ${s.url}`),
@@ -143,6 +148,8 @@ describe("every check (#7 #8 #9 #11 #16 #18)", () => {
       const n = sentences(res.overall.explanation);
       expect(n).toBeGreaterThanOrEqual(2);
       expect(n).toBeLessThanOrEqual(4);
+      // #8, independent of the splitter the server trims with: the text ends at a real sentence end.
+      expect(brokenEnding(res.overall.explanation)).toBeNull();
       expect(res.claims.length).toBeGreaterThanOrEqual(1);
       expect(res.claims.length).toBeLessThanOrEqual(5);
       for (const cl of res.claims) {
