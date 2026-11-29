@@ -18,3 +18,10 @@ These are the checks the automated tests can't do: criteria #1, #2, #3, #6 (a la
 | 10 | Close the side panel and open it again by starting a new check. | The earlier cards are gone. Only the new check shows. (#22) |
 
 When you're done, tell Connoisseur "all 10 as expected", or list the step numbers that differed and what you saw.
+
+## Results
+
+- **2026-11-29, Owner, real Chrome:** all 10 steps as expected ("All matched", answered to Connoisseur's Isomux Ask `bf0cc6fa` at 21:56Z, relayed to QA).
+  - The extension is byte-identical in v0.1.1 and v0.1.2: same zip sha256 `b484dc6c…`, manifest 0.1.1, no change under `extension/`. So the result holds for either release.
+  - The server for steps 5, 7 and 8 was the deployed `main` (`f91f7e4`, v0.1.2 plus #71 and #77).
+  - **Step 9:** N wasn't reported. "As expected" means the "Selection too long (N / 5,000 characters)" message appeared with N well over 5,000, so Chrome passed the long selection on well past the limit. The exact N is unknown. #5 doesn't depend on it.
