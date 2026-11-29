@@ -66,3 +66,13 @@ Searches are 4–6.5 s each and the model already sends them in parallel. Fetche
 the p90 tail.
 
 Budget: 55 Claude Code runs of the 60 allowed (6 runs of 9 checks, plus 1 retry), none over 20 per run.
+
+## Review follow-ups (QA, SWE One)
+- **Tool names in logs:** a `tool_use` name comes from the model, so the tool-log line and the timing line now name only
+  WebSearch, WebFetch or Read, and anything else becomes `other`. That way an injected post can't put its text in the
+  log as a "tool name". The old stream test that expected `Grep` by name now expects `other`.
+- `timing.ts`: one round key per model message, computed before its blocks are counted, and blocks without an id are
+  skipped.
+- Claude Code version for `--effort` and the rest: **2.1.319**, both `claude` on PATH and the Isomux copy that
+  `deploy/run.sh` falls back to.
+- **Real-run total:** 55 Claude Code runs for the table, in 6 `make live` runs of ≤ 10 each.

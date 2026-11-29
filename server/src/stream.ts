@@ -28,6 +28,14 @@ const str = (v: unknown): string | undefined => (typeof v === "string" ? v : und
 const MAX_DETAIL = 120;
 export const MAX_RESET_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * The tool name for logs: one of the three a check can run, else "other". A tool_use name comes from the
+ * model, and an injected post could ask for a "tool" named after its own text (QA, #59).
+ */
+export function logToolName(name: unknown): string {
+  return name === "WebSearch" || name === "WebFetch" || name === "Read" ? name : "other";
+}
+
 export function hostOf(url: string): string | undefined {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -100,7 +108,7 @@ export class ClaudeStream {
           out.push({ step: "reading", detail: host });
         } else {
           this.pending.set(id, { name });
-          this.toolCalls.push({ tool: name });
+          this.toolCalls.push({ tool: logToolName(name) });
           if (name === "Read") out.push({ step: "reading", detail: "the image" });
         }
       } else if (block.type === "text" && !err && !this.wroteVerdict && !hasToolUse && looksLikeAnswer(block.text)) {
