@@ -46,6 +46,12 @@ async function startId(runner: CheckRunner, input: CheckInput = TEXT): Promise<s
   return ((await res.json()) as { checkId: string }).checkId;
 }
 
+/** Waits up to 3 s (the kill grace and then some) for a condition. */
+async function eventually(ok: () => boolean): Promise<boolean> {
+  for (let i = 0; i < 60 && !ok(); i++) await Bun.sleep(50);
+  return ok();
+}
+
 /** Reads a whole SSE stream into events. */
 async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]> {
   expect(stream).not.toBeNull();
@@ -110,8 +116,8 @@ describe("a normal check", () => {
     expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
 
     const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string; argv: string[]; envNames: string[] };
-    expect(existsSync(start.cwd)).toBe(false);
-    expect(runner.runningCount).toBe(0);
+    // The result is sent as soon as Claude Code writes it; the folder goes once its process has exited.
+    expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
     // The selection goes on stdin only, never in argv (#28, Q9); the key never reaches Claude.
     expect(start.stdin).toContain("<selection>\nRussia is the largest country by area.\n</selection>");
     expect(start.argv.join(" ")).not.toContain("Russia");
@@ -200,7 +206,7 @@ describe("a normal check", () => {
     expect(evs.some((e) => e.data.step === "reading" && e.data.detail === "the image")).toBe(true);
     const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string };
     expect(start.stdin).toContain(join(start.cwd, "image.png"));
-    expect(existsSync(start.cwd)).toBe(false);
+    expect(await eventually(() => !existsSync(start.cwd))).toBe(true);
   });
 });
 
@@ -424,6 +430,61 @@ describe("results follow the API.md rules end to end (T1.3)", () => {
     const { runner, fakeLog } = setup("invalid-shape");
     const evs = await readAll(runner.subscribe(await startId(runner)));
     expect(final(evs).data.code).toBe("bad_model_output");
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+  });
+});
+
+describe("speed: the result as soon as Claude writes it (early result)", () => {
+  test("the result is sent before Claude Code exits; its process is then stopped and its folder removed", async () => {
+    const { runner, fakeLog, lines } = setup("success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "5000" } });
+    const t0 = performance.now();
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(performance.now() - t0).toBeLessThan(3000); // not the 5 s the process would linger
+    expect(final(evs).event).toBe("result");
+    const start = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
+    expect(await eventually(() => fakeLog().some((l) => l.event === "signal" && l.pid === start.pid))).toBe(true);
+    expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
+    expect(lines.filter((l) => l.includes(" timing "))).toHaveLength(1);
+  });
+
+  test("a finished check frees its slot at its result, so the next check isn't refused; its process still goes (#33)", async () => {
+    // Found by the live suite on the warm-process branch: it starts a check the moment one finishes, and got 429s.
+    const { runner, fakeLog } = setup("success", {
+      killGraceMs: 300,
+      maxRunning: 1,
+      extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000", FAKE_CLAUDE_IGNORE_SIGTERM: "1" },
+    });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
+    expect(runner.runningCount).toBe(0);
+    expect((await runner.start(TEXT)).status).toBe(202);
+    // The first process ignored SIGTERM and lingered: SIGKILL after the grace, then its folder goes.
+    const first = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
+    expect(await eventually(() => !existsSync(first.cwd))).toBe(true);
+    let alive = true;
+    try {
+      process.kill(first.pid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  });
+
+  test("cancel still keeps the slot until the process has gone (#33)", async () => {
+    const { runner } = setup("slow", { killGraceMs: 300, maxRunning: 1, extraEnv: { FAKE_CLAUDE_STEP_MS: "200", FAKE_CLAUDE_IGNORE_SIGTERM: "1" } });
+    const id = await startId(runner);
+    const stream = runner.subscribe(id);
+    await Bun.sleep(300);
+    runner.cancel(id);
+    await readAll(stream);
+    expect((await runner.start(TEXT)).status).toBe(429);
+    expect(await eventually(() => runner.runningCount === 0)).toBe(true);
+  });
+
+  test("output to retry still waits for the exit and retries once (#32)", async () => {
+    const { runner, fakeLog } = setup("invalid-output,success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "200" } });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
     expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
   });
 });
