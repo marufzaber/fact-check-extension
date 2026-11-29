@@ -1,0 +1,1 @@
+2026-11-29 · QA Tester · e2e helper reads the fake Claude's log line-safely (only lines ending in a newline), fixing a CI flake where a half-written last line broke JSON.parse; same fix suggested for server/test's fakeLog().

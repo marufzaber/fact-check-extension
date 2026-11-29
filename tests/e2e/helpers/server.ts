@@ -22,6 +22,16 @@ export type FakeEvent = {
   code?: number;
 };
 
+/**
+ * The fake appends one JSON line per event while the test reads the file, so the
+ * last line can be half-written. Use only lines that end in a newline.
+ */
+export function completeLines(text: string): string[] {
+  const lines = text.split("\n");
+  lines.pop(); // after the last "\n": "" or a line still being written
+  return lines.filter(Boolean);
+}
+
 export type RealServer = {
   url: string;
   key: string;
@@ -65,7 +75,7 @@ export async function startRealServer(opts: { timeoutMs?: number; stepMs?: numbe
   );
   const fake = (): FakeEvent[] =>
     existsSync(log)
-      ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as FakeEvent)
+      ? completeLines(readFileSync(log, "utf8")).map((l) => JSON.parse(l) as FakeEvent)
       : [];
   return {
     url: `http://127.0.0.1:${app.server.port}`,
