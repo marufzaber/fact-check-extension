@@ -34,10 +34,9 @@ function setup(fixture: string, opts: Partial<CheckRunnerOptions> = {}) {
     extraEnv: { FAKE_CLAUDE_FIXTURE: fixture, FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_LOG: logFile, ...opts.extraEnv },
   });
   runners.push(runner);
-  const fakeLog = () =>
-    existsSync(logFile)
-      ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
-      : [];
+  // The fakes append to this file while we read it, so its last line may be half-written
+  // (CI flake on #59, "Unterminated string"): use only lines that end in a newline.
+  const fakeLog = () => (existsSync(logFile) ? completeLines(readFileSync(logFile, "utf8")) : []).map((l) => JSON.parse(l) as Record<string, unknown>);
   return { runner, lines, fakeLog };
 }
 
@@ -62,6 +61,19 @@ async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]>
 
 const final = (evs: Ev[]) => evs[evs.length - 1] as Ev;
 /** The fake's pid once it has logged its start. A busy machine can take a while to start it. */
+/** The lines of a file being appended to that are finished (end in "\n"). */
+function completeLines(text: string): string[] {
+  const lines = text.split("\n");
+  lines.pop(); // "" after the last newline, or a line still being written
+  return lines.filter(Boolean);
+}
+
+test("completeLines drops a half-written last line", () => {
+  expect(completeLines("")).toEqual([]);
+  expect(completeLines('{"a":1}\n{"b":')).toEqual(['{"a":1}']);
+  expect(completeLines('{"a":1}\n\n{"b":2}\n')).toEqual(['{"a":1}', '{"b":2}']);
+});
+
 async function startedPid(fakeLog: () => Record<string, unknown>[], timeoutMs = 5000): Promise<number> {
   const t0 = Date.now();
   for (;;) {
