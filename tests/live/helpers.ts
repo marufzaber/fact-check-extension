@@ -9,6 +9,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { splitSentences } from "../../server/src/sentences.ts";
 
 const REPO = join(import.meta.dir, "../..");
 export const REAL_CLAUDE =
@@ -302,9 +303,9 @@ export function nonLatinLetters(s: string): string[] {
   return [...unquoted(s)].filter((ch) => /\p{L}/u.test(ch) && !/\p{Script=Latin}/u.test(ch));
 }
 
+/** #8's sentence count: the same splitter the server trims with (server/src/sentences.ts). */
 export function sentences(s: string): number {
-  // "6.15 km", "U.S." and "e.g." don't end a sentence: a stop needs a space and a capital or digit after it.
-  return s.trim().split(/(?<=[.!?])\s+(?=[A-Z0-9“"(])/).filter((x) => x.trim()).length;
+  return splitSentences(s).length;
 }
 
 /**

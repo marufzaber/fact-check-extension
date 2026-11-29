@@ -130,7 +130,7 @@ data: {"code":"plan_limit","message":"…","resetsAt":"…"}
 
 **Rules the server enforces before sending a result:**
 1. `claims` holds 1–5 items, and `claimsFound` ≥ `claims.length`. If the model returns more than 5 claims, keep the first 5 and set `claimsFound` to at least the number returned. Don't retry. The panel shows "Checked 5 of N claims" when `claimsFound` > 5 (#10).
-2. All user-facing text is English (#11).
+2. All user-facing text is English (#11). `overall.explanation` has at most 4 sentences: a longer one keeps its first 4, with no retry (#8; sentences as split by `server/src/sentences.ts`).
 3. Every `sources[].url` appears in that run's tool log (search results or fetched pages). Two URLs match when they're equal after lower-casing the host and ignoring one leading `www.`; the source then shows the URL from the tool log. Others are removed. A `correct`/`incorrect` claim left with no `sourceIds` becomes `cant_verify_yet` (#16).
 4. A claim whose sources include both `supports` and `contradicts` can't be `correct` or `incorrect`. If the model says it is, change it to `partly_correct` (#17).
 5. Every `sourceIds` entry refers to an existing source. Sources no claim uses are removed.

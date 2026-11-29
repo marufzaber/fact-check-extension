@@ -272,6 +272,16 @@ describe("failures map to stream errors", () => {
     expect(runner.runningCount).toBe(0);
   });
 
+  test("a processor's notes are logged with the check id, only as key=number markers (#8 trim)", async () => {
+    const { runner, lines } = setup("success", {
+      processResult: () => ({ ok: true, result: { x: 1 }, notes: ["explanation_trimmed=1", "leak=The Padma Bridge is 6.15 km"] }),
+    });
+    const id = await startId(runner);
+    expect(final(await readAll(runner.subscribe(id))).event).toBe("result");
+    expect(lines).toContain(`check=${id} result explanation_trimmed=1`);
+    expect(lines.join("\n")).not.toContain("Padma");
+  });
+
   test("claude missing → internal", async () => {
     const { runner } = setup("success", { claudePath: "/nonexistent/claude" });
     const id = await startId(runner);
