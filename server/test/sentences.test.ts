@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { firstSentences, splitSentences } from "../src/sentences.ts";
+import { firstSentences, sentenceEnds, splitSentences } from "../src/sentences.ts";
 
 describe("splitSentences (#8)", () => {
   test("ends at . ! ? followed by a space and a capital, digit or opening quote", () => {
@@ -20,6 +20,22 @@ describe("splitSentences (#8)", () => {
     expect(splitSentences("Wait... What happened? Nothing.")).toEqual(["Wait...", "What happened?", "Nothing."]);
   });
 
+  test("QA's cases on #73: Mt./St./Dr. before a capital, No. 5, approx. 5, …, ?!, a closing quote, Bangla ।", () => {
+    expect(splitSentences("Mt. Everest is 8,849 m tall. St. Paul agrees. Dr. Lee too.")).toEqual(["Mt. Everest is 8,849 m tall.", "St. Paul agrees.", "Dr. Lee too."]);
+    expect(splitSentences("It is No. 5 on the list. It costs approx. 5 dollars.")).toEqual(["It is No. 5 on the list.", "It costs approx. 5 dollars."]);
+    expect(splitSentences("Sources differ, e.g. Britannica. Others, i.e. NASA, agree.")).toHaveLength(2);
+    expect(splitSentences("It went on… Then it stopped.")).toEqual(["It went on…", "Then it stopped."]);
+    expect(splitSentences("Really?! Yes.")).toEqual(["Really?!", "Yes."]);
+    expect(splitSentences("The minister said, “It is open.” Then the bridge closed.")).toEqual(["The minister said, “It is open.”", "Then the bridge closed."]);
+    expect(splitSentences('He said "It is open." Then it closed.')).toEqual(['He said "It is open."', "Then it closed."]);
+    expect(splitSentences("সেতুটি খোলা। The bridge is open.")).toEqual(["সেতুটি খোলা।", "The bridge is open."]);
+  });
+
+  test("sentenceEnds are offsets into the original string, after its leading space", () => {
+    expect(sentenceEnds("  One. Two.  ")).toEqual([6, 11]);
+    expect(sentenceEnds("")).toEqual([]);
+  });
+
   test("lowercase after a stop, no final stop, and empty text", () => {
     expect(splitSentences("It is 3 p.m. now. later text.")).toEqual(["It is 3 p.m. now. later text."]);
     expect(splitSentences("No final stop here")).toEqual(["No final stop here"]);
@@ -33,6 +49,20 @@ describe("firstSentences", () => {
     expect(firstSentences(five, 4)).toBe("Russia is the largest country. Canada is second. The U.S. is third. China is fourth.");
     expect(splitSentences(firstSentences(five, 4))).toHaveLength(4);
   });
+  test("exactly 4 sentences stay byte-identical, odd spacing and all", () => {
+    const four = "One  is here.   Two is here! Three: “quoted.”  Four ends here…";
+    expect(firstSentences(four, 4)).toBe(four);
+  });
+
+  test("the cut is the original string up to the end of sentence 4, never rejoined pieces", () => {
+    const five = "One is here.  Two is here.\tThree is here. Four is here. Five goes.";
+    expect(firstSentences(five, 4)).toBe("One is here.  Two is here.\tThree is here. Four is here.");
+  });
+
+  test("when it finds fewer than 2 sentences it never cuts (Connoisseur)", () => {
+    expect(firstSentences("one long unpunctuated run of words", 1)).toBe("one long unpunctuated run of words");
+  });
+
   test("returns shorter text unchanged", () => {
     expect(firstSentences("One. Two.", 4)).toBe("One. Two.");
     expect(firstSentences("Area is 17.1 million km². Lists agree.", 4)).toBe("Area is 17.1 million km². Lists agree.");

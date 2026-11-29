@@ -32,7 +32,8 @@ export function planLimitMessage(resetsAt: string): string {
   return `Your Claude plan limit is reached — resets at ${hhmm} UTC`;
 }
 
-export type ProcessResult = { ok: true; result: unknown } | { ok: false; reason: string };
+/** `notes`: fixed, content-free markers the runner logs with the check id (never page text). */
+export type ProcessResult = { ok: true; result: unknown; notes?: string[] } | { ok: false; reason: string };
 /** Turns Claude's final text into a result (default: result.ts, the API.md rules). */
 export type ResultProcessor = (text: string, toolLog: ReadonlySet<string>) => ProcessResult;
 
@@ -323,6 +324,9 @@ export class CheckRunner {
         }
         this.logTiming(check, timing, performance.now() - t0);
         if (r.ok) {
+          // Only key=number markers are logged, so a processor can't put page text in the log.
+          const notes = (r.notes ?? []).filter((n) => /^[a-z_]+=\d+$/.test(n));
+          if (notes.length) this.o.log(`check=${check.id} result ${notes.join(" ")}`);
           this.end(check, { event: "result", data: r.result }, "result");
           this.release(check);
         } else retry(r.reason);

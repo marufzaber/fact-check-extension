@@ -265,6 +265,13 @@ describe("#8: the explanation is at most 4 sentences", () => {
     const four = "One is here. Two is here. Three is here. Four is here.";
     expect(ok(reply({ overall: { verdict: "correct", confidence: "high", explanation: four } })).overall.explanation).toBe(four);
   });
+
+  test("a trim is reported as a content-free note for the log; no trim, no note", () => {
+    const five = "One is here. Two is here. Three is here. Four is here. Five is here.";
+    const trimmed = validateResult(reply({ overall: { verdict: "correct", confidence: "high", explanation: five } }), LOG);
+    expect(trimmed).toMatchObject({ ok: true, notes: ["explanation_trimmed=1"] });
+    expect(validateResult(reply(), LOG)).not.toHaveProperty("notes");
+  });
 });
 
 describe("processReply", () => {
