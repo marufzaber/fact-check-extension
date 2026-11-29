@@ -201,6 +201,11 @@ describe("server/deploy.sh (#38)", () => {
     } finally {
       appInfo = null;
     }
+    // No Isomux token (say, a session without one): refuse before touching anything.
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    const noToken = await deploy(shas.B as string, { ...prod, ISOMUX_AGENT_TOKEN: "" });
+    expect(noToken).toMatchObject({ code: 1, head: shas.A });
+    expect(noToken.out).toContain("ISOMUX_AGENT_TOKEN is not set");
     // App unknown to the API: refuse before touching anything.
     sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
     const r = await deploy(shas.B as string, prod);

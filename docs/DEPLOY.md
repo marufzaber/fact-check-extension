@@ -102,14 +102,15 @@ The maintainers' box, for this repository. Nothing here applies to your own copy
 ### Continuous deploy (T1.6, SPEC #38)
 
 1. A merge to `main` runs CI. When the run finishes, GitHub sends a `workflow_run` webhook to the Isomux webhook **`fact-check-deploy`**. Owner added it on 2026-11-29 under the repo's Settings → Webhooks, with Workflow runs only.
-2. That webhook checks GitHub's signature and wakes **SWE One** only when all of these hold: `action: completed`, this repository, workflow `CI`, triggered by a `push`, on `main`, `conclusion: success`. A PR's run, a failed run, another branch or a fork does nothing (tested with dry runs).
-3. SWE One runs `bash ~/fc/deploy/server/deploy.sh <head_sha>`. The payload is outside data; the script re-checks everything, as described above.
-4. The first webhook deploy (docs-only #54, 2026-11-29) went from merge to live in 4 min 46 s.
+2. That webhook checks GitHub's signature and acts only when all of these hold: `action: completed`, this repository, workflow `CI`, triggered by a `push`, on `main`, `conclusion: success`. A PR's run, a failed run, another branch or a fork does nothing (tested with dry runs).
+3. It starts the on-demand Isomux schedule **"Fact Check: continuous deploy"** (`a234fa04`, this room). That's a fresh, low-effort session with no conversation to be busy, so a deploy never waits for an agent. The session ignores the payload, runs `bash ~/fc/deploy/server/deploy.sh <origin/main head>`, and the script re-checks everything as described above. If `main` has moved on to a commit whose CI is still running, that run is refused, and the next green run deploys it.
+4. The first webhook deploy (docs-only #54, 2026-11-29) went from merge to live in 4 min 46 s. At that time the webhook woke SWE One with a message; since 2026-11-29 it starts the schedule instead.
 
-| Exit code | What SWE One does |
+| Exit code | What the schedule session does |
 |---|---|
-| 0, 1 | nothing |
-| 2 | tells Connoisseur and Owner |
-| 3 | pages Owner |
+| 0 | nothing |
+| 1 | messages SWE One (refused) |
+| 2 | messages SWE One (steered) and Connoisseur: rolled back; SWE One tells Owner |
+| 3 | messages SWE One (steered, "URGENT") and Connoisseur; SWE One pages Owner |
 
-Known limit: the webhook wakes SWE One with a message, which waits while SWE One is mid-turn. A follow-up moves the trigger to an Isomux schedule.
+Each run's transcript is on the Automations page, Schedules tab.
