@@ -47,7 +47,8 @@ export class RunTiming {
       this.retries += 1;
       this.retryWaitMs += num(msg.retry_delay_ms) ?? 0;
       const st = num(msg.error_status);
-      this.retryStatuses.push(st === undefined ? "none" : String(Math.round(st)));
+      // At most 10 listed (Claude Code retries about 10 times); `retries=` still counts them all.
+      if (this.retryStatuses.length < 10) this.retryStatuses.push(st === undefined ? "none" : String(Math.round(st)));
     }
     else if (msg.type === "assistant") {
       this.firstOutput ??= t;

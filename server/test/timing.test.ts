@@ -89,3 +89,9 @@ test("Claude Code's own API retries, thinking tokens and the models used are cou
   });
   expect(t.fields()).toEndWith("thinking=32 retries=2 retry_wait=6400 retry_status=529,none models=claude-sonnet-5-5,claude-haiku-5-5,other");
 });
+
+test("retry_status lists at most 10 statuses; retries= still counts every one (QA, SWE One on #75)", () => {
+  const t = new RunTiming(0, () => 0);
+  for (let i = 0; i < 25; i++) t.push({ type: "system", subtype: "api_retry", retry_delay_ms: 10, error_status: 529 });
+  expect(t.fields()).toContain(`retries=25 retry_wait=250 retry_status=${Array(10).fill("529").join(",")} `);
+});
