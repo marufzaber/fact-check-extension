@@ -63,6 +63,7 @@ The file's `exitCode` (default 0) is the exit code. Like every real run, a fixtu
 | `FAKE_CLAUDE_STATE_DIR` | Where invocation counters live (default `$FAKE_CLAUDE_LOG.state`) |
 | `FAKE_CLAUDE_STEP_MS` | Pause between messages, default 50 ms, so progress events arrive over time (#7). `0` for fast tests |
 | `FAKE_CLAUDE_IGNORE_SIGTERM` | `1` = ignore SIGTERM, so tests can prove the server escalates to SIGKILL within 3 s (#21) |
+| (stdin, like the real 2.1.319) | text input (`-p` without `--input-format stream-json`) gives up after 3 s with no data and fails with "Input must be provided"; stream-json input waits for its message as long as it takes |
 | `FAKE_CLAUDE_EXIT_DELAY_MS` | stay alive this long after the last message before exiting (real Claude Code takes ~0.5 s), so tests can prove the server acts on the result without waiting for the exit |
 | `FAKE_CLAUDE_AUTH` | `signed_out` makes `claude auth status` report `loggedIn: false` (exit 0, like the real one) (#31) |
 

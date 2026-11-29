@@ -115,11 +115,14 @@ describe("a normal check", () => {
     expect(final(evs).event).toBe("result");
     expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
 
-    const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string; argv: string[]; envNames: string[] };
+    const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string; prompt: string; argv: string[]; envNames: string[] };
     // The result is sent as soon as Claude Code writes it; folder and slot go once its process has exited.
     expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
     // The selection goes on stdin only, never in argv (#28, Q9); the key never reaches Claude.
-    expect(start.stdin).toContain("<selection>\nRussia is the largest country by area.\n</selection>");
+    // stdin is exactly one stream-json user message holding the check's text.
+    expect(start.stdin.trimEnd().split("\n")).toHaveLength(1);
+    expect(JSON.parse(start.stdin).type).toBe("user");
+    expect(start.prompt).toContain("<selection>\nRussia is the largest country by area.\n</selection>");
     expect(start.argv.join(" ")).not.toContain("Russia");
     expect(start.envNames).toContain("HTTPS_PROXY");
     expect(start.envNames).toContain("CLAUDE_CONFIG_DIR");
@@ -447,14 +450,38 @@ describe("speed: the result as soon as Claude writes it (early result)", () => {
     expect(lines.filter((l) => l.includes(" timing "))).toHaveLength(1);
   });
 
-  test("a process that ignores SIGTERM after its result still frees its slot after the kill grace (#33)", async () => {
-    const { runner } = setup("success", {
+  test("a finished check frees its slot at its result, so the next check isn't refused; its process still goes (#33)", async () => {
+    // Found by the live suite on d1967d6: it starts a check the moment one finishes, and got 429s.
+    const { runner, fakeLog } = setup("success", {
       killGraceMs: 300,
+      maxRunning: 1,
       extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000", FAKE_CLAUDE_IGNORE_SIGTERM: "1" },
     });
     const evs = await readAll(runner.subscribe(await startId(runner)));
     expect(final(evs).event).toBe("result");
-    expect(runner.runningCount).toBe(1); // still exiting: the slot stays taken until it has gone
+    expect(runner.runningCount).toBe(0);
+    const next = await runner.start(TEXT);
+    expect(next.status).toBe(202);
+    // The first process ignored SIGTERM and lingered: SIGKILL after the grace, then its folder goes.
+    const first = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
+    expect(await eventually(() => !existsSync(first.cwd))).toBe(true);
+    let alive = true;
+    try {
+      process.kill(first.pid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  });
+
+  test("cancel still keeps the slot until the process has gone (#33)", async () => {
+    const { runner } = setup("slow", { killGraceMs: 300, maxRunning: 1, extraEnv: { FAKE_CLAUDE_STEP_MS: "200", FAKE_CLAUDE_IGNORE_SIGTERM: "1" } });
+    const id = await startId(runner);
+    const stream = runner.subscribe(id);
+    await Bun.sleep(300);
+    runner.cancel(id);
+    await readAll(stream);
+    expect((await runner.start(TEXT)).status).toBe(429);
     expect(await eventually(() => runner.runningCount === 0)).toBe(true);
   });
 
@@ -494,6 +521,17 @@ describe("speed: one warm Claude Code process for the next check", () => {
     expect(timingOf(lines, id)).toContain(" start=warm ");
     const start = fakeLog().filter((l) => l.event === "start")[1] as { cwd: string; stdin: string };
     expect(start.stdin).toContain(join(start.cwd, "image.png"));
+  });
+
+  test("a warm process still works after waiting longer than text input's 3 s (it uses stream-json input)", async () => {
+    // Found by the live suite on d1967d6: with plain text input, Claude Code gives up on stdin after 3 s.
+    const { runner, lines } = setup("success", { warmIdleMs: 10_000 });
+    await readAll(runner.subscribe(await startId(runner)));
+    await Bun.sleep(3500);
+    expect(lines.some((l) => l.startsWith("warm dropped"))).toBe(false);
+    const id = await startId(runner);
+    expect(final(await readAll(runner.subscribe(id))).event).toBe("result");
+    expect(timingOf(lines, id)).toContain(" start=warm ");
   });
 
   test("unused for warmIdleMs, it is stopped and the next check starts cold", async () => {

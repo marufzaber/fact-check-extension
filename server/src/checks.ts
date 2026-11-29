@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeArgs, type ClaudeVariant } from "./claude-args.ts";
+import { claudeArgs, type ClaudeVariant, stdinMessage } from "./claude-args.ts";
 import { claudeEnv } from "./claude-env.ts";
 import { errorResponse } from "./errors.ts";
 import { checkMessage, IMAGE_FILE_EXT, SYSTEM_PROMPT } from "./prompt.ts";
@@ -102,6 +102,8 @@ interface Check {
   /** The warm process this check took, until its first attempt uses it. */
   warm: Warm | null;
   attempts: number;
+  /** Slot and folder released (release() runs once). */
+  released: boolean;
   toolLog: Set<string>;
   startedAt: number;
   timers: ReturnType<typeof setTimeout>[];
@@ -175,6 +177,7 @@ export class CheckRunner {
       proc: null,
       warm,
       attempts: 0,
+      released: false,
       toolLog: new Set(),
       startedAt: Date.now(),
       timers: [],
@@ -257,7 +260,7 @@ export class CheckRunner {
       proc ??= Bun.spawn([this.o.claudePath, ...this.args], {
         cwd: check.dir,
         env: this.env(),
-        stdin: new Blob([check.message]),
+        stdin: new Blob([stdinMessage(check.message)]),
         stdout: "pipe",
         stderr: "ignore",
       });
@@ -331,7 +334,7 @@ export class CheckRunner {
   private feedWarm(w: Warm, message: string): ReturnType<typeof Bun.spawn> | null {
     try {
       const sink = w.proc.stdin as import("bun").FileSink;
-      sink.write(message);
+      sink.write(stdinMessage(message));
       void sink.end();
       return w.proc;
     } catch {
@@ -392,8 +395,8 @@ export class CheckRunner {
 
   /**
    * Acts on a valid result as soon as Claude Code sends it, instead of waiting ~0.5 s for it to exit.
-   * end() then stops the process; its slot and folder are freed when it has gone (#33). Anything
-   * else (an error, a plan limit, output to retry) still waits for the exit, as before.
+   * end() then stops the process; the folder is removed when it has gone. Anything else (an error,
+   * a plan limit, output to retry) still waits for the exit, as before.
    */
   private earlyResult(check: Check, stream: ClaudeStream, timing: RunTiming): boolean {
     const outcome = stream.outcome(null, this.o.now());
@@ -410,6 +413,10 @@ export class CheckRunner {
     this.o.onSignedIn?.();
     this.logTiming(check, timing, performance.now() - t0);
     this.end(check, { event: "result", data: r.result }, "result");
+    // Its work is done and end() is stopping it (SIGKILL after the grace), so the slot is free now: a
+    // check started right after this result must not get "3 checks are already running". Cancel,
+    // timeout and failures keep their slot until the process has gone (#33). The folder still waits.
+    this.active.delete(check.id);
     return true;
   }
 
@@ -493,7 +500,9 @@ export class CheckRunner {
   /** Frees the slot and removes the check's folder, once its process is gone. */
   private release(check: Check): void {
     if (check.proc) return; // pump() calls again when the process exits
-    if (!this.active.delete(check.id)) return;
+    if (check.released) return;
+    check.released = true;
+    this.active.delete(check.id);
     rmSync(check.dir, { recursive: true, force: true });
   }
 

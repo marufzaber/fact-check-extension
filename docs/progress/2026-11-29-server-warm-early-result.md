@@ -37,3 +37,18 @@ Two existing assertions now *wait* (up to 3 s) for folder removal and the free s
 the stream closes rather than before. The guarantee itself is unchanged. One `main.test.ts` test runs with
 `FC_WARM_IDLE_MS=0`, because it changes the fake's fixture env between checks and a warm process keeps the env it
 started with.
+
+## Found by the live run on d1967d6 (3 real checks, then stopped)
+1. **Slot after an early result:** the live suite starts a check the moment one finishes, and got
+   429 "3 checks are already running": the finished checks still held their slots until their processes exited.
+   Owner could hit the same thing by starting a check right after three finish. **Fix:** a check that has sent its
+   result frees its slot at once; its process is still stopped (SIGKILL after the grace) and its folder removed when
+   it has gone. Cancel, timeout and failures keep the slot until the process has gone (#33), tested both ways.
+2. **Warm process exits after 3 s:** with plain text input, Claude Code 2.1.319 waits only 3 s for stdin
+   ("no stdin data received in 3s, proceeding without it") and then exits. My earlier probe waited 4 s and missed it.
+   **Fix:** every run (cold and warm, one argv) uses `--input-format stream-json`, and the message goes on stdin as one
+   JSON user message (`stdinMessage`). In that mode the real binary was still waiting after 45 s (no model call). The
+   message text is unchanged, and JSON encoding means untrusted text can't add a line or a field (tested).
+   The fake Claude now gives up after 3 s with text input, like the real one, so a test catches this.
+3. All three checks in that run took ~11 s to their first output (~2–4 s before), the cold one included. That's not
+   explained yet; the next live run's timing lines will show whether it repeats.

@@ -82,7 +82,7 @@ function parseArgs(argv) {
 
 // ---------- stdin ----------
 
-async function readStdin({ waitForEof }) {
+async function readStdin({ waitForEof, firstDataMs = Infinity }) {
   if (process.stdin.isTTY) return "";
   const chunks = [];
   const reader = Bun.stdin.stream().getReader();
@@ -91,8 +91,13 @@ async function readStdin({ waitForEof }) {
   const idleMs = waitForEof ? Infinity : 200;
   while (true) {
     const next = reader.read();
-    const r = idleMs === Infinity ? await next
-      : await Promise.race([next, Bun.sleep(idleMs).then(() => ({ idle: true }))]);
+    // Real Claude Code 2.1.319 with text input gives up after 3 s with no data at all.
+    const wait = chunks.length ? idleMs : Math.min(idleMs, firstDataMs);
+    const r = wait === Infinity ? await next
+      : await Promise.race([next, Bun.sleep(wait).then(() => ({ idle: true }))]);
+    if (r.idle && !chunks.length && wait === firstDataMs) {
+      process.stderr.write("Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n");
+    }
     if (r.idle || r.done) break;
     chunks.push(dec.decode(r.value, { stream: true }));
   }
@@ -378,7 +383,8 @@ async function main() {
   if (!["text", "stream-json"].includes(inputFmt)) fail(`Error: Invalid input format "${inputFmt}"`);
 
   const promptArg = positionals[0];
-  const stdin = await readStdin({ waitForEof: promptArg === undefined || inputFmt === "stream-json" });
+  // Like the real one: text input waits 3 s for its first data; stream-json input waits as long as it takes.
+  const stdin = await readStdin({ waitForEof: promptArg === undefined || inputFmt === "stream-json", firstDataMs: inputFmt === "stream-json" ? Infinity : 3000 });
   const stdinPrompt = inputFmt === "stream-json" ? promptFromStreamJsonInput(stdin) : stdin;
   const prompt = [promptArg, stdinPrompt].filter((s) => s && s.length).join("\n");
   if (!prompt.trim()) fail("Error: Input must be provided either through stdin or as a prompt argument when using --print");
@@ -386,7 +392,7 @@ async function main() {
   const { name, index } = chooseFixture(prompt);
   logLine({
     event: "start", pid: process.pid, index, fixture: name, argv, cwd: process.cwd(),
-    promptArg: promptArg ?? null, stdin, envNames: Object.keys(env).sort(), startedAt: new Date().toISOString(),
+    promptArg: promptArg ?? null, stdin, prompt, envNames: Object.keys(env).sort(), startedAt: new Date().toISOString(),
   });
 
   let exiting = false;

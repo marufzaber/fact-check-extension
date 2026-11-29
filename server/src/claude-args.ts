@@ -1,5 +1,8 @@
 // The exact Claude Code command line for a check (docs/SPIKE-T0.1.md). Only our
-// own fixed text goes in argv; the selected text goes on stdin (QA Q9).
+// own fixed text goes in argv; the selected text goes on stdin (QA Q9), as one
+// stream-json user message (stdinMessage): in that mode Claude Code waits for its
+// input, so a process can be started before its check (speed (d)). With plain text
+// input it gives up after 3 s ("no stdin data received in 3s").
 // Network reach is limited by the egress proxy (egress-proxy.ts), not by flags.
 
 export const ALLOWED_TOOLS = ["WebSearch", "WebFetch", "Read"];
@@ -16,11 +19,17 @@ export interface ClaudeVariant {
   replaceSystemPrompt?: boolean;
 }
 
+/** The check's message as the single stream-json user message on stdin. JSON-encoded, so its text can't add lines or fields. */
+export function stdinMessage(message: string): string {
+  return JSON.stringify({ type: "user", message: { role: "user", content: message }, parent_tool_use_id: null, session_id: "" }) + "\n";
+}
+
 export function claudeArgs(systemPrompt: string, v: ClaudeVariant = {}): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
     "--verbose",
+    "--input-format", "stream-json",
     "--model", v.model ?? "sonnet",
     ...(v.effort ? ["--effort", v.effort] : []),
     "--restricted",
