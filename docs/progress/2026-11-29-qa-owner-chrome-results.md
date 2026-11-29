@@ -1,0 +1,1 @@
+2026-11-29 · QA Tester · Owner ran tests/manual/owner-chrome.md in real Chrome: all 10 steps as expected (Ask bf0cc6fa, via Connoisseur). #1, #2, #3 and #6 → pass, #39 real-Chrome load ✓. ACCEPTANCE: 41/41 pass. Step 9 N not reported.
