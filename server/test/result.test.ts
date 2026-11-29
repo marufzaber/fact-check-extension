@@ -256,6 +256,17 @@ describe("rule 7 against SPEC #9, every mix of claims (#42)", () => {
   });
 });
 
+describe("#8: the explanation is at most 4 sentences", () => {
+  test("a 5-sentence explanation keeps its first 4, with no retry; 4 or fewer stay as written", () => {
+    const five = "The U.S. figure is 6.15 km. Lists agree. Britannica says so. So does Wikipedia. A fifth sentence goes.";
+    const r = processReply(JSON.stringify(reply({ overall: { verdict: "correct", confidence: "high", explanation: five } })), LOG);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect((r.result as Result).overall.explanation).toBe("The U.S. figure is 6.15 km. Lists agree. Britannica says so. So does Wikipedia.");
+    const four = "One is here. Two is here. Three is here. Four is here.";
+    expect(ok(reply({ overall: { verdict: "correct", confidence: "high", explanation: four } })).overall.explanation).toBe(four);
+  });
+});
+
 describe("processReply", () => {
   test("parses plain or fenced JSON; anything else is invalid", () => {
     expect(processReply(JSON.stringify(reply()), LOG).ok).toBe(true);
