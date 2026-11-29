@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { loadOrCreateKeyFile } from "./access-key.ts";
 import { join } from "node:path";
@@ -88,3 +89,18 @@ function positiveInt(raw: string | undefined, fallback: number, name: string): n
   if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
   return n;
 }
+
+/**
+ * A start-up hint when Claude Code has no sign-in where the server looks. On Hosted
+ * Isomux, the Office-wide Claude sign-in (Integrations → Model providers) lives in
+ * ~/.claude; a Personal sign-in lives in a per-member home the server doesn't use, on
+ * purpose (it would share a live token with that member's agents). Null when signed in.
+ */
+export function signInHint(claudeConfigDir: string, exists: (p: string) => boolean = existsSync): string | null {
+  if (exists(join(claudeConfigDir, ".credentials.json"))) return null;
+  return (
+    `no Claude sign-in in ${claudeConfigDir}: /health will say signed_out. Sign in on the Office-wide card of ` +
+    "Isomux Integrations → Model providers (it uses ~/.claude), or set FC_CLAUDE_CONFIG_DIR to the folder that has the sign-in"
+  );
+}
+

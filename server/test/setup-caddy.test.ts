@@ -125,10 +125,138 @@ describe("deploy/setup-caddy.sh <app port> [office host]", () => {
     expect((await setup([String(fcServer.port), "mine.test"], { FC_CERT: cert("three", ["*.a.test", "*.b.test"]) })).out).toContain("ADDRESS: https://factcheck.mine.test");
   });
 
+  test("--undo takes no other arguments", async () => {
+    const r = await setup(["--undo", "extra"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("bash setup-caddy.sh --undo");
+  });
+
   test("outside dry-run mode it refuses to touch Caddy unless root", async () => {
     if (process.getuid?.() === 0) return; // CI and agents never run as root
     const r = await setup([String(fcServer.port), "office.test"], { FC_SETUP_DRY_RUN: "" });
     expect(r.code).toBe(1);
     expect(r.err).toContain("run this as root");
   });
+});
+
+// The real install, re-run and undo, as root would run them, against a temporary /etc/caddy
+// with stand-ins for caddy (validate fails on an import of a missing file, as the real one
+// does, which is what broke the office in QA's re-run-then-undo scenario) and systemctl.
+describe("setup-caddy.sh install, re-run and --undo (QA on #57)", () => {
+  const ORIGINAL = "office.isomux.test {\n\treverse_proxy 127.0.0.1:4000\n}\n*.office.isomux.test {\n\ttls x y\n}\n";
+  const bin = join(root, "fake-bin");
+  const log = join(root, "systemctl.log");
+  let caddyDir = "";
+  let backupDir = "";
+  let n = 0;
+  beforeAll(() => {
+    sh(`mkdir -p ${bin}`);
+    writeFileSync(join(bin, "caddy"), `#!/bin/bash
+# fake: "caddy validate --config <file> --adapter caddyfile"
+[ -n "\${FAKE_CADDY_INVALID:-}" ] && { echo "Error: fake invalid config"; exit 1; }
+cfg=$3
+while read -r kw path; do
+  if [ "$kw" = import ] && [ ! -e "$path" ]; then echo "Error: File to import not found: $path"; exit 1; fi
+done < "$cfg"
+exit 0
+`);
+    writeFileSync(join(bin, "systemctl"), `#!/bin/bash
+echo "$*" >> ${log}
+[ "$1" = is-active ] && [ -n "\${FAKE_CADDY_DOWN:-}" ] && exit 3
+exit 0
+`);
+    sh(`chmod +x ${bin}/caddy ${bin}/systemctl`);
+  });
+  const fresh = () => {
+    n++;
+    caddyDir = caddyfile(`etc-caddy-${n}`, ORIGINAL);
+    backupDir = join(root, `root-${n}`);
+    sh(`mkdir -p ${backupDir} && rm -f ${log}`);
+  };
+  const run = (args: string[], env: Record<string, string> = {}) =>
+    setup(args, {
+      FC_SETUP_DRY_RUN: "",
+      FC_SETUP_TEST: "1",
+      FC_CADDY_DIR: caddyDir,
+      FC_BACKUP_DIR: backupDir,
+      FC_CADDY_CMD: join(bin, "caddy"),
+      FC_SYSTEMCTL_CMD: join(bin, "systemctl"),
+      FC_SETTLE_SECONDS: "0",
+      FC_KEY_FILE: join(root, "key"),
+      ...env,
+    });
+  const caddyText = () => Bun.file(join(caddyDir, "Caddyfile")).text();
+  const block = () => Bun.file(join(caddyDir, "factcheck.caddy"));
+  const importLine = () => `import ${join(caddyDir, "factcheck.caddy")}`;
+  const count = (text: string, line: string) => text.split("\n").filter((l) => l === line).length;
+
+  test("install, re-run on another port, then --undo leaves the original Caddyfile, which validates", async () => {
+    fresh();
+    writeFileSync(join(root, "key"), "K".repeat(43));
+    const first = await run([String(fcServer.port), "office.isomux.test"]);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain("DONE. The Fact Check address is https://factcheck.office.isomux.test and answers");
+    expect(first.out.trim().split("\n").at(-1)).toBe("K".repeat(43));
+    expect(count(await caddyText(), importLine())).toBe(1);
+    expect(await block().text()).toContain(`reverse_proxy 127.0.0.1:${fcServer.port} {`);
+    expect(await Bun.file(join(backupDir, "Caddyfile.before-factcheck")).text()).toBe(ORIGINAL);
+
+    // Re-run: one import line still, the block updated, and the FIRST backup kept.
+    const second = await run([String(fcServer.port), "office.isomux.test"], { FC_TEMPLATE: await tweakedTemplate() });
+    expect(second.code).toBe(0);
+    expect(count(await caddyText(), importLine())).toBe(1);
+    expect(await block().text()).toContain("# re-run marker");
+    expect(await Bun.file(join(backupDir, "Caddyfile.before-factcheck")).text()).toBe(ORIGINAL);
+
+    const undo = await run(["--undo"]);
+    expect(undo.code).toBe(0);
+    expect(undo.out).toContain("UNDONE.");
+    expect(await caddyText()).toBe(ORIGINAL);
+    expect(await block().exists()).toBe(false);
+    expect(Bun.spawnSync([join(bin, "caddy"), "validate", "--config", join(caddyDir, "Caddyfile")]).exitCode).toBe(0);
+    expect(await Bun.file(log).text()).toContain("restart caddy");
+
+    const again = await run(["--undo"]);
+    expect(again).toMatchObject({ code: 0 });
+    expect(again.out).toContain("Nothing to undo");
+  });
+
+  test("--undo keeps the rest of a Caddyfile that changed after the install", async () => {
+    fresh();
+    expect((await run([String(fcServer.port), "office.isomux.test"])).code).toBe(0);
+    // Say an Isomux upgrade later added a site: undo must not roll that back.
+    const later = (await caddyText()) + "extra.office.isomux.test {\n}\n";
+    writeFileSync(join(caddyDir, "Caddyfile"), later);
+    expect((await run(["--undo"])).code).toBe(0);
+    expect(await caddyText()).toBe(later.split("\n").filter((l) => l !== importLine()).join("\n"));
+  });
+
+  test("a re-run that Caddy rejects restores the working setup from before that run, not the first backup", async () => {
+    fresh();
+    expect((await run([String(fcServer.port), "office.isomux.test"])).code).toBe(0);
+    const before = [await caddyText(), await block().text()];
+    const bad = await run([String(fcServer.port), "office.isomux.test"], { FAKE_CADDY_INVALID: "1", FC_TEMPLATE: await tweakedTemplate() });
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain("Caddy did not accept the change");
+    expect([await caddyText(), await block().text()]).toEqual(before);
+    expect(await Bun.file(log).exists()).toBe(true); // only the first run restarted Caddy
+    expect(count(await Bun.file(log).text(), "restart caddy")).toBe(1);
+  });
+
+  test("if Caddy doesn't come back, the change is undone and Caddy restarted again", async () => {
+    fresh();
+    const r = await run([String(fcServer.port), "office.isomux.test"], { FAKE_CADDY_DOWN: "1" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("Caddy did not start with the change");
+    expect(await caddyText()).toBe(ORIGINAL);
+    expect(await block().exists()).toBe(false);
+    expect(count(await Bun.file(log).text(), "restart caddy")).toBe(2);
+  });
+
+  /** The template plus a marker comment, to see that a re-run rewrote the block. */
+  async function tweakedTemplate(): Promise<string> {
+    const file = join(root, "tweaked.caddy");
+    writeFileSync(file, (await Bun.file(join(import.meta.dir, "../../deploy/factcheck.caddy")).text()) + "# re-run marker\n");
+    return file;
+  }
 });

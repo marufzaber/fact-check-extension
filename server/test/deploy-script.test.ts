@@ -43,6 +43,7 @@ beforeAll(() => {
     fetch: async (req) => {
       const { pathname } = new URL(req.url);
       if (pathname === "/public") return new Response("", { status: 401 });
+      if (pathname === "/apps/fact-check/restart") return new Response("", { status: req.method === "POST" && req.headers.get("authorization") === `Bearer ${"t".repeat(40)}` ? 200 : 401 });
       if (pathname === "/apps/fact-check") return appInfo === null ? new Response("", { status: 404 }) : Response.json(appInfo);
       if (pathname === "/restart") return new Response("", { status: req.headers.get("authorization") === `Bearer ${"t".repeat(40)}` ? 200 : 401 });
       if (alwaysDown) return new Response("down", { status: 502 });
@@ -188,6 +189,23 @@ describe("server/deploy.sh (#38)", () => {
     // Unknown: skipped with a warning, and the deploy still counts.
     expect(await at({ FC_PUBLIC_URL: "" }, null)).toContain("public address unknown");
     expect(await at({ FC_PUBLIC_URL: "" }, { url: "https://localhost" })).toContain("public address unknown");
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
+  });
+
+  test("with production defaults (no restart or health URL set) it uses the app's port and restart route from the Isomux API", async () => {
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    const prod = { FC_RESTART_CMD: "", FC_RESTART_URL: "", FC_HEALTH_URL: "", ISOMUX_AGENT_TOKEN: "t".repeat(40) };
+    appInfo = { name: "fact-check", port: stub.port, url: "https://fact-check.office.invalid" };
+    try {
+      expect(await deploy(shas.B as string, prod)).toMatchObject({ code: 0, head: shas.B });
+    } finally {
+      appInfo = null;
+    }
+    // App unknown to the API: refuse before touching anything.
+    sh(`git -C ${dir} checkout -q -B deploy ${shas.A}`);
+    const r = await deploy(shas.B as string, prod);
+    expect(r).toMatchObject({ code: 1, head: shas.A });
+    expect(r.out).toContain("can't find app 'fact-check'");
     sh(`git -C ${dir} checkout -q -B deploy ${shas.B}`);
   });
 

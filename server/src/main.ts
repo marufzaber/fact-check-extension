@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import { networkInterfaces } from "node:os";
 import { createApp, MAX_BODY_BYTES } from "./app.ts";
 import { CheckRunner } from "./checks.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, signInHint } from "./config.ts";
 import { EgressProxy } from "./egress-proxy.ts";
 import { join } from "node:path";
 import { cachedStatus, claudeAuthStatus, SignInWatch, type ClaudeStatus } from "./health.ts";
@@ -91,6 +91,8 @@ export async function start(env: Record<string, string | undefined> = process.en
   });
   console.log(`fact-check server listening on port ${server.port} (access key from ${config.accessKeySource})`);
   console.log(`egress self-block: hosts=${config.selfHosts.join(",") || "(none)"} plus every interface address and IPv6 /64`);
+  const hint = signInHint(config.claudeConfigDir);
+  if (hint) console.log(`warning: ${hint}`);
   return {
     server,
     runner,

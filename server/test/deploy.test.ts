@@ -36,5 +36,7 @@ test("setup-caddy.sh renders deploy/factcheck.caddy itself (no embedded copy) an
   expect(script).toContain('TEMPLATE=${FC_TEMPLATE:-$HERE/factcheck.caddy}');
   for (const p of ["FC_HOST {", "http://FC_HOST {", "reverse_proxy 127.0.0.1:APP_PORT {", "header_up X-Forwarded-For {remote_host}"]) expect(template).toContain(p);
   // The guide's safety steps stay in the script.
-  for (const s of ["caddy validate", "undo", "systemctl is-active", "Caddyfile.before-factcheck", "BACKUP_DIR=${FC_BACKUP_DIR:-/root}"]) expect(script).toContain(s);
+  for (const s of ['"$CADDY" validate', "restore", '"$SYSTEMCTL" is-active', "CADDY=${FC_CADDY_CMD:-caddy}", "SYSTEMCTL=${FC_SYSTEMCTL_CMD:-systemctl}", "Caddyfile.before-factcheck", "BACKUP_DIR=${FC_BACKUP_DIR:-/root}"]) {
+    expect(script).toContain(s);
+  }
 });
