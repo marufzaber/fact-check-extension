@@ -32,7 +32,7 @@ test("times each step from spawn, pairs parallel tools by id, counts model turns
   ]);
   expect(t.rounds).toBe(2);
   expect(t.fields(2.4)).toBe(
-    "init=900 first_output=3000 tools=WebSearch:1990,WebSearch:3000,WebFetch:2000 rounds=2 last_tool=9000 writing=3500 result=12500 validate=2 turns=3 api_ms=8000 in=6 out=800 cache_read=16000 cache_write=7000",
+    "start=cold init=900 first_output=3000 tools=WebSearch:1990,WebSearch:3000,WebFetch:2000 rounds=2 last_tool=9000 writing=3500 result=12500 validate=2 turns=3 api_ms=8000 in=6 out=800 cache_read=16000 cache_write=7000",
   );
 });
 
@@ -46,7 +46,7 @@ test("a run with no tools, or one that never finished, still gives a line", () =
   now = 3000;
   t.push({ type: "result", usage: "odd" });
   expect(t.fields()).toBe(
-    "init=800 first_output=2500 tools=none rounds=0 last_tool=- writing=500 result=3000 validate=- turns=- api_ms=- in=- out=- cache_read=- cache_write=-",
+    "start=cold init=800 first_output=2500 tools=none rounds=0 last_tool=- writing=500 result=3000 validate=- turns=- api_ms=- in=- out=- cache_read=- cache_write=-",
   );
   expect(new RunTiming(0, () => 5).fields()).toContain("init=- first_output=- tools=none rounds=0 last_tool=- writing=- result=-");
 });
@@ -55,7 +55,7 @@ test("a real recording: the tool line never carries a query, URL or text", () =>
   const t = new RunTiming(0, () => 0);
   for (const l of readFileSync(join(import.meta.dir, "../../tests/fixtures/real/text-three-claims.jsonl"), "utf8").split("\n").filter(Boolean)) t.push(JSON.parse(l));
   const line = t.fields(1);
-  expect(line).toMatch(/^init=0 first_output=0 tools=WebSearch:0,WebSearch:0,WebSearch:0,WebFetch:0 rounds=\d+ /);
+  expect(line).toMatch(/^start=cold init=0 first_output=0 tools=WebSearch:0,WebSearch:0,WebSearch:0,WebFetch:0 rounds=\d+ /);
   expect(line).not.toMatch(/https?:|Great Wall|wikipedia/i);
 });
 

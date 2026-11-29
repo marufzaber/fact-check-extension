@@ -46,6 +46,12 @@ async function startId(runner: CheckRunner, input: CheckInput = TEXT): Promise<s
   return ((await res.json()) as { checkId: string }).checkId;
 }
 
+/** Waits up to 3 s (the kill grace and then some) for a condition. */
+async function eventually(ok: () => boolean): Promise<boolean> {
+  for (let i = 0; i < 60 && !ok(); i++) await Bun.sleep(50);
+  return ok();
+}
+
 /** Reads a whole SSE stream into events. */
 async function readAll(stream: ReadableStream<Uint8Array> | null): Promise<Ev[]> {
   expect(stream).not.toBeNull();
@@ -110,8 +116,8 @@ describe("a normal check", () => {
     expect((final(evs).data.overall as { verdict: string }).verdict).toBe("correct");
 
     const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string; argv: string[]; envNames: string[] };
-    expect(existsSync(start.cwd)).toBe(false);
-    expect(runner.runningCount).toBe(0);
+    // The result is sent as soon as Claude Code writes it; folder and slot go once its process has exited.
+    expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
     // The selection goes on stdin only, never in argv (#28, Q9); the key never reaches Claude.
     expect(start.stdin).toContain("<selection>\nRussia is the largest country by area.\n</selection>");
     expect(start.argv.join(" ")).not.toContain("Russia");
@@ -153,8 +159,8 @@ describe("a normal check", () => {
     await readAll(runner.subscribe(id));
     const timing = lines.filter((l) => l.includes(" timing "));
     expect(timing).toHaveLength(2); // the failed first run too
-    expect(timing[0]).toMatch(new RegExp(`^check=${id} timing attempt=1 init=\\d+ first_output=\\d+ `));
-    expect(timing[1]).toMatch(/ timing attempt=2 init=\d+ first_output=\d+ tools=WebSearch:\d+(,\w+:\d+)* rounds=\d+ .* validate=\d+ turns=/);
+    expect(timing[0]).toMatch(new RegExp(`^check=${id} timing attempt=1 start=cold init=\\d+ first_output=\\d+ `));
+    expect(timing[1]).toMatch(/ timing attempt=2 start=cold init=\d+ first_output=\d+ tools=WebSearch:\d+(,\w+:\d+)* rounds=\d+ .* validate=\d+ turns=/);
     expect(timing.join("\n")).not.toMatch(/Russia|https?:/);
   });
 
@@ -166,7 +172,7 @@ describe("a normal check", () => {
     runner.cancel(id);
     await readAll(stream);
     for (let i = 0; i < 50 && !lines.some((l) => l.includes(" timing ")); i++) await Bun.sleep(50);
-    expect(lines.find((l) => l.includes(" timing "))).toMatch(/timing attempt=1 init=/);
+    expect(lines.find((l) => l.includes(" timing "))).toMatch(/timing attempt=1 start=cold init=/);
   });
 
   test("a speed variant reaches argv: model, effort and the replaced system prompt", async () => {
@@ -200,7 +206,7 @@ describe("a normal check", () => {
     expect(evs.some((e) => e.data.step === "reading" && e.data.detail === "the image")).toBe(true);
     const start = fakeLog().find((l) => l.event === "start") as { cwd: string; stdin: string };
     expect(start.stdin).toContain(join(start.cwd, "image.png"));
-    expect(existsSync(start.cwd)).toBe(false);
+    expect(await eventually(() => !existsSync(start.cwd))).toBe(true);
   });
 });
 
@@ -425,5 +431,109 @@ describe("results follow the API.md rules end to end (T1.3)", () => {
     const evs = await readAll(runner.subscribe(await startId(runner)));
     expect(final(evs).data.code).toBe("bad_model_output");
     expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+  });
+});
+
+describe("speed: the result as soon as Claude writes it (early result)", () => {
+  test("the result is sent before Claude Code exits; its process is then stopped and its folder removed", async () => {
+    const { runner, fakeLog, lines } = setup("success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "5000" } });
+    const t0 = performance.now();
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(performance.now() - t0).toBeLessThan(3000); // not the 5 s the process would linger
+    expect(final(evs).event).toBe("result");
+    const start = fakeLog().find((l) => l.event === "start") as { pid: number; cwd: string };
+    expect(await eventually(() => fakeLog().some((l) => l.event === "signal" && l.pid === start.pid))).toBe(true);
+    expect(await eventually(() => !existsSync(start.cwd) && runner.runningCount === 0)).toBe(true);
+    expect(lines.filter((l) => l.includes(" timing "))).toHaveLength(1);
+  });
+
+  test("a process that ignores SIGTERM after its result still frees its slot after the kill grace (#33)", async () => {
+    const { runner } = setup("success", {
+      killGraceMs: 300,
+      extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "20000", FAKE_CLAUDE_IGNORE_SIGTERM: "1" },
+    });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
+    expect(runner.runningCount).toBe(1); // still exiting: the slot stays taken until it has gone
+    expect(await eventually(() => runner.runningCount === 0)).toBe(true);
+  });
+
+  test("output to retry still waits for the exit and retries once (#32)", async () => {
+    const { runner, fakeLog } = setup("invalid-output,success", { extraEnv: { FAKE_CLAUDE_EXIT_DELAY_MS: "200" } });
+    const evs = await readAll(runner.subscribe(await startId(runner)));
+    expect(final(evs).event).toBe("result");
+    expect(fakeLog().filter((l) => l.event === "start")).toHaveLength(2);
+  });
+});
+
+describe("speed: one warm Claude Code process for the next check", () => {
+  const timingOf = (lines: string[], id: string) => lines.find((l) => l.startsWith(`check=${id} timing `)) ?? "";
+
+  test("the second check uses the process started for it: same argv, its own folder, then removed", async () => {
+    const { runner, lines, fakeLog } = setup("success", { warmIdleMs: 10_000 });
+    const a = await startId(runner);
+    await readAll(runner.subscribe(a));
+    const b = await startId(runner, { ...TEXT, text: "The Padma Bridge is 6.15 km long." });
+    expect(final(await readAll(runner.subscribe(b))).event).toBe("result");
+    expect(timingOf(lines, a)).toContain(" start=cold ");
+    expect(timingOf(lines, b)).toContain(" start=warm ");
+    const starts = fakeLog().filter((l) => l.event === "start") as { argv: string[]; cwd: string; stdin: string }[];
+    expect(starts).toHaveLength(2);
+    expect(starts[1]!.argv).toEqual(starts[0]!.argv);
+    expect(starts[1]!.stdin).toContain("The Padma Bridge is 6.15 km long.");
+    expect(starts[1]!.cwd).not.toBe(starts[0]!.cwd);
+    expect(await eventually(() => !existsSync(starts[1]!.cwd))).toBe(true);
+    expect(runner.runningCount).toBe(0); // the next warm process holds no slot
+  });
+
+  test("an image check on a warm process: the image is written into that process's folder and read", async () => {
+    const { runner, lines, fakeLog } = setup("success", { warmIdleMs: 10_000 });
+    await readAll(runner.subscribe(await startId(runner)));
+    const id = await startId(runner, { kind: "image", image: { mediaType: "image/png", bytes: new Uint8Array(PNG) }, ...ctx });
+    expect(final(await readAll(runner.subscribe(id))).event).toBe("result");
+    expect(timingOf(lines, id)).toContain(" start=warm ");
+    const start = fakeLog().filter((l) => l.event === "start")[1] as { cwd: string; stdin: string };
+    expect(start.stdin).toContain(join(start.cwd, "image.png"));
+  });
+
+  test("unused for warmIdleMs, it is stopped and the next check starts cold", async () => {
+    const { runner, lines } = setup("success", { warmIdleMs: 300 });
+    await readAll(runner.subscribe(await startId(runner)));
+    expect(await eventually(() => lines.some((l) => l === "warm dropped reason=idle"))).toBe(true);
+    const id = await startId(runner);
+    await readAll(runner.subscribe(id));
+    expect(timingOf(lines, id)).toContain(" start=cold ");
+  });
+
+  test("never used after the sign-in file changes (no stale sign-in)", async () => {
+    const { mkdtempSync, writeFileSync, utimesSync } = await import("node:fs");
+    const creds = join(mkdtempSync(join(tmpdir(), "creds-")), ".credentials.json");
+    writeFileSync(creds, "{}");
+    const { runner, lines } = setup("success", { warmIdleMs: 10_000, credentialsFile: creds });
+    await readAll(runner.subscribe(await startId(runner)));
+    utimesSync(creds, new Date(), new Date(Date.now() + 5000)); // Owner signs in again
+    const id = await startId(runner);
+    await readAll(runner.subscribe(id));
+    expect(lines).toContain("warm dropped reason=sign-in changed");
+    expect(timingOf(lines, id)).toContain(" start=cold ");
+  });
+
+  test("a check that finds Claude signed out drops the warm process started from the same sign-in", async () => {
+    const { runner, lines } = setup("signed-out", { warmIdleMs: 10_000 });
+    await readAll(runner.subscribe(await startId(runner)));
+    expect(lines).toContain("warm dropped reason=signed out");
+  });
+
+  test("shutdown stops the warm process too", async () => {
+    const { runner, lines } = setup("success", { warmIdleMs: 10_000 });
+    await readAll(runner.subscribe(await startId(runner)));
+    // shutdown() resolves only once every process it stopped, the warm one included, has exited.
+    const t0 = performance.now();
+    await runner.shutdown();
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(lines).toContain("warm dropped reason=shutdown");
+    // And nothing starts a new one afterwards.
+    expect((await runner.start(TEXT)).status).toBe(202);
+    expect(lines.filter((l) => l.startsWith("warm dropped"))).toHaveLength(1);
   });
 });

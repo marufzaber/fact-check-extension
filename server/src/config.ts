@@ -18,6 +18,8 @@ export interface ServerConfig {
   checkTimeoutMs: number;
   /** This box's own host names: Claude Code may not connect to their addresses. */
   selfHosts: string[];
+  /** How long a pre-started Claude Code process waits for a check before it is dropped. FC_WARM_IDLE_MS; 0 = off. */
+  warmIdleMs: number;
   /** Speed-benchmark knobs (FC_BENCH_*). Unset = today's behaviour; the deployed app sets none. */
   variant: ClaudeVariant;
 }
@@ -54,6 +56,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     claudeConfigDir: env.FC_CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"),
     checkTimeoutMs: positiveInt(env.FC_CHECK_TIMEOUT_MS, 120_000, "FC_CHECK_TIMEOUT_MS"),
     selfHosts: env.FC_SELF_HOSTS !== undefined ? list(env.FC_SELF_HOSTS) : defaultSelfHosts(env),
+    warmIdleMs: env.FC_WARM_IDLE_MS === "0" ? 0 : positiveInt(env.FC_WARM_IDLE_MS, 5 * 60_000, "FC_WARM_IDLE_MS"),
     variant: benchVariant(env),
   };
 }

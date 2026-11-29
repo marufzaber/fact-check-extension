@@ -79,6 +79,8 @@ export async function start(env: Record<string, string | undefined> = process.en
     timeoutMs: config.checkTimeoutMs,
     extraEnv: opts.claudeExtraEnv,
     variant: config.variant,
+    warmIdleMs: config.warmIdleMs,
+    credentialsFile: join(config.claudeConfigDir, ".credentials.json"),
   });
   const app = createApp(config, { checks: runner, claudeStatus });
   const server = Bun.serve({
@@ -108,8 +110,22 @@ export async function start(env: Record<string, string | undefined> = process.en
 }
 
 if (import.meta.main) {
-  start().catch((e: Error) => {
-    console.error(e.message);
-    process.exit(1);
-  });
+  start()
+    .then((app) => {
+      // A restart or redeploy stops every Claude Code process this server started, the waiting warm one
+      // included, instead of leaving them to the init process.
+      let stopping = false;
+      const stop = (signal: string) => {
+        if (stopping) return;
+        stopping = true;
+        console.log(`stopping on ${signal}`);
+        void app.stop().finally(() => process.exit(0));
+      };
+      process.on("SIGTERM", () => stop("SIGTERM"));
+      process.on("SIGINT", () => stop("SIGINT"));
+    })
+    .catch((e: Error) => {
+      console.error(e.message);
+      process.exit(1);
+    });
 }

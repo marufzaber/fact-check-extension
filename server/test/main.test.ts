@@ -96,7 +96,9 @@ test("a sign-out a check ran into sticks, even if auth status still says logged 
   const creds = `${cfg}/.credentials.json`;
   writeFileSync(creds, "{}");
   const extra: Record<string, string> = { FAKE_CLAUDE_STEP_MS: "0", FAKE_CLAUDE_FIXTURE: "signed-out" };
-  const app = await start({ ...env(), FC_CLAUDE_CONFIG_DIR: cfg }, { claudeExtraEnv: extra });
+  // Cold starts only: this test changes the fake's fixture between checks, and a warm process keeps the env
+  // it started with (in production the env never changes, and a new sign-in drops the warm process).
+  const app = await start({ ...env(), FC_CLAUDE_CONFIG_DIR: cfg, FC_WARM_IDLE_MS: "0" }, { claudeExtraEnv: extra });
   const base = `http://127.0.0.1:${app.server.port}`;
   const health = async () => ((await (await fetch(`${base}/health`, { headers: auth() })).json()) as { claude: string }).claude;
   const runCheck = async () => {
@@ -148,3 +150,41 @@ test("a 5 MB image check over a real socket is accepted and parsed quickly (SWE 
     await app.stop();
   }
 }, 20000);
+
+test("SIGTERM stops the server cleanly: running checks end, the warm process is stopped, exit 0", async () => {
+  const proc = Bun.spawn(["bun", "server/src/main.ts"], {
+    env: {
+      ...env(),
+      FC_CLAUDE_CONFIG_DIR: "/nonexistent/claude-config",
+      FAKE_CLAUDE_FIXTURE: "success",
+      FAKE_CLAUDE_STEP_MS: "0",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const out: string[] = [];
+  const reading = (async () => {
+    const dec = new TextDecoder();
+    const reader = proc.stdout.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) out.push(dec.decode(r.value));
+  })();
+  let port = 0;
+  for (let i = 0; i < 100 && !port; i++) {
+    await Bun.sleep(50);
+    port = Number(/listening on port (\d+)/.exec(out.join(""))?.[1] ?? 0);
+  }
+  expect(port).toBeGreaterThan(0);
+  const res = await fetch(`http://127.0.0.1:${port}/checks`, {
+    method: "POST",
+    headers: { ...auth(), "content-type": "application/json" },
+    body: JSON.stringify({ kind: "text", text: "Russia is the largest country by area.", ...ctx }),
+  });
+  const { checkId } = (await res.json()) as { checkId: string };
+  await (await fetch(`http://127.0.0.1:${port}/checks/${checkId}/events`, { headers: auth() })).text();
+  proc.kill("SIGTERM");
+  expect(await proc.exited).toBe(0);
+  await reading;
+  const log = out.join("");
+  expect(log).toContain("stopping on SIGTERM");
+  expect(log).toContain("warm dropped reason=shutdown"); // the warm process started for the next check
+});

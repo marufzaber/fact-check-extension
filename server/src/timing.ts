@@ -15,7 +15,9 @@ export interface ToolTime {
 }
 
 export class RunTiming {
-  /** Times are ms since spawn. */
+  /** "warm": the process was started before its check, so times count from when it got its input. */
+  start: "cold" | "warm" = "cold";
+  /** Times are ms since spawn (cold) or since the input was handed over (warm). */
   init?: number;
   firstOutput?: number;
   lastToolResult?: number;
@@ -77,6 +79,7 @@ export class RunTiming {
     const r = (v: number | undefined) => (v === undefined ? "-" : String(Math.round(v)));
     const u = this.usage;
     const parts = [
+      `start=${this.start}`,
       `init=${r(this.init)}`,
       `first_output=${r(this.firstOutput)}`,
       `tools=${this.tools.map((x) => `${x.tool}:${x.ms}`).join(",") || "none"}`,

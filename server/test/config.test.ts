@@ -12,8 +12,15 @@ describe("loadConfig", () => {
       claudeConfigDir: "/home/x/.claude",
       checkTimeoutMs: 120_000,
       selfHosts: [], // no ISOMUX_APP_URL: only the interface addresses are blocked (main.ts)
+      warmIdleMs: 300_000,
       variant: { model: "sonnet", replaceSystemPrompt: false },
     });
+  });
+
+  test("FC_WARM_IDLE_MS: a positive number of ms, or 0 to start every check cold", () => {
+    expect(loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_WARM_IDLE_MS: "0" }).warmIdleMs).toBe(0);
+    expect(loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_WARM_IDLE_MS: "60000" }).warmIdleMs).toBe(60_000);
+    for (const v of ["-1", "x", "1.5"]) expect(() => loadConfig({ FC_ACCESS_KEY: TEST_KEY, FC_WARM_IDLE_MS: v })).toThrow("FC_WARM_IDLE_MS");
   });
 
   test("FC_BENCH_* pick a speed variant; unset is today's behaviour", () => {

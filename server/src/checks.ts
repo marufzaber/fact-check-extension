@@ -2,7 +2,7 @@
 // the 120 s budget, cancel, the 3-check limit, and the event history that every
 // subscriber gets replayed (docs/API.md). Nothing is written to disk except the
 // check's own temporary folder, which is removed when its process has exited.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeArgs, type ClaudeVariant } from "./claude-args.ts";
@@ -62,6 +62,21 @@ export interface CheckRunnerOptions {
   now?: () => number;
   /** Speed-benchmark knobs (config.variant). Default: today's command line and prompt. */
   variant?: ClaudeVariant;
+  /**
+   * Keep one Claude Code process started and waiting for its input, for the next check (speed task (d)).
+   * It is dropped after this long unused. 0 (the default here) = always start cold.
+   */
+  warmIdleMs?: number;
+  /** Claude Code's sign-in file: a warm process started before it changed is never used. */
+  credentialsFile?: string;
+}
+
+/** A Claude Code process started ahead of its check, waiting on stdin in its own empty folder. */
+interface Warm {
+  proc: ReturnType<typeof Bun.spawn>;
+  dir: string;
+  credentials: number | null;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface StoredEvent {
@@ -84,6 +99,8 @@ interface Check {
   everSubscribed: boolean;
   ended: boolean;
   proc: ReturnType<typeof Bun.spawn> | null;
+  /** The warm process this check took, until its first attempt uses it. */
+  warm: Warm | null;
   attempts: number;
   toolLog: Set<string>;
   startedAt: number;
@@ -105,8 +122,10 @@ export class CheckRunner {
   private checks = new Map<string, Check>();
   /** Checks holding one of the slots: until they end AND their process has exited (#33). */
   private active = new Set<string>();
-  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn" | "variant">> &
-    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn">;
+  private o: Required<Omit<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn" | "variant" | "credentialsFile">> &
+    Pick<CheckRunnerOptions, "proxyUrl" | "extraEnv" | "onSignedOut" | "onSignedIn" | "credentialsFile">;
+  private warm: Warm | null = null;
+  private closed = false;
   /** Built once: the same argv for every run. */
   private readonly args: string[];
 
@@ -118,6 +137,7 @@ export class CheckRunner {
       noStreamMs: 30_000,
       killGraceMs: 2_000,
       heartbeatMs: 15_000,
+      warmIdleMs: 0,
       processResult: processReply,
       log: (line) => console.log(line),
       now: Date.now,
@@ -136,7 +156,8 @@ export class CheckRunner {
       return errorResponse(429, "too_many_running", "3 checks are already running — wait for one to finish");
     }
     const id = newId();
-    const dir = mkdtempSync(join(tmpdir(), "fc-check-"));
+    const warm = this.takeWarm();
+    const dir = warm?.dir ?? mkdtempSync(join(tmpdir(), "fc-check-"));
     let imageFile: string | undefined;
     if (input.kind === "image") {
       imageFile = join(dir, `image.${IMAGE_FILE_EXT[input.image.mediaType]}`);
@@ -152,6 +173,7 @@ export class CheckRunner {
       everSubscribed: false,
       ended: false,
       proc: null,
+      warm,
       attempts: 0,
       toolLog: new Set(),
       startedAt: Date.now(),
@@ -168,6 +190,7 @@ export class CheckRunner {
       }, this.o.noStreamMs),
     );
     this.runAttempt(check);
+    this.startWarm(); // for the next check
     return Response.json({ checkId: id }, { status: 202 });
   };
 
@@ -226,11 +249,14 @@ export class CheckRunner {
     check.attempts += 1;
     const stream = new ClaudeStream();
     const timing = new RunTiming(performance.now());
-    let proc: ReturnType<typeof Bun.spawn>;
+    const warm = check.warm;
+    check.warm = null;
+    let proc: ReturnType<typeof Bun.spawn> | null = warm ? this.feedWarm(warm, check.message) : null;
+    if (proc) timing.start = "warm";
     try {
-      proc = Bun.spawn([this.o.claudePath, ...this.args], {
+      proc ??= Bun.spawn([this.o.claudePath, ...this.args], {
         cwd: check.dir,
-        env: { ...claudeEnv({ claudeConfigDir: this.o.claudeConfigDir }, process.env, this.o.proxyUrl), ...this.o.extraEnv },
+        env: this.env(),
         stdin: new Blob([check.message]),
         stdout: "pipe",
         stderr: "ignore",
@@ -245,11 +271,81 @@ export class CheckRunner {
     void this.pump(check, proc, stream, timing);
   }
 
+  private env(): Record<string, string> {
+    return { ...claudeEnv({ claudeConfigDir: this.o.claudeConfigDir }, process.env, this.o.proxyUrl), ...this.o.extraEnv };
+  }
+
+  private credentialsStamp(): number | null {
+    if (!this.o.credentialsFile) return null;
+    try {
+      return statSync(this.o.credentialsFile).mtimeMs;
+    } catch {
+      return -1; // missing: a later sign-in changes the stamp
+    }
+  }
+
+  /** Starts the one warm process, unless there is one already (or warm processes are off). */
+  private startWarm(): void {
+    if (!this.o.warmIdleMs || this.warm || this.closed) return;
+    let dir: string | undefined;
+    try {
+      dir = mkdtempSync(join(tmpdir(), "fc-check-"));
+      const proc = Bun.spawn([this.o.claudePath, ...this.args], { cwd: dir, env: this.env(), stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+      const w: Warm = { proc, dir, credentials: this.credentialsStamp(), timer: setTimeout(() => this.dropWarm(w, "idle"), this.o.warmIdleMs) };
+      this.warm = w;
+      void proc.exited.then(() => {
+        if (this.warm === w) this.dropWarm(w, "exited");
+      });
+    } catch {
+      this.o.log("warm spawn failed");
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Hands the warm process to a check, if it is still usable: alive, and started after the latest sign-in. */
+  private takeWarm(): Warm | null {
+    const w = this.warm;
+    if (!w) return null;
+    this.warm = null;
+    clearTimeout(w.timer);
+    if (w.proc.exitCode !== null || w.proc.signalCode !== null) return this.dropWarm(w, "exited");
+    if (w.credentials !== this.credentialsStamp()) return this.dropWarm(w, "sign-in changed");
+    return w;
+  }
+
+  /** Ends a warm process nobody will use, and removes its folder once it has gone. */
+  private dropWarm(w: Warm, why: string): null {
+    if (this.warm === w) this.warm = null;
+    clearTimeout(w.timer);
+    this.o.log(`warm dropped reason=${why}`);
+    w.proc.kill("SIGTERM");
+    const t = setTimeout(() => w.proc.kill("SIGKILL"), this.o.killGraceMs);
+    void w.proc.exited.then(() => {
+      clearTimeout(t);
+      rmSync(w.dir, { recursive: true, force: true });
+    });
+    return null;
+  }
+
+  /** Gives a warm process its check's message. Null if it can't take it (it then just goes away). */
+  private feedWarm(w: Warm, message: string): ReturnType<typeof Bun.spawn> | null {
+    try {
+      const sink = w.proc.stdin as import("bun").FileSink;
+      sink.write(message);
+      void sink.end();
+      return w.proc;
+    } catch {
+      w.proc.kill("SIGKILL");
+      return null;
+    }
+  }
+
   private async pump(check: Check, proc: ReturnType<typeof Bun.spawn>, stream: ClaudeStream, timing: RunTiming): Promise<void> {
     const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     let buf = "";
     let logged = 0;
+    let finishedEarly = false;
     const handleLine = (line: string) => {
       if (!line.trim()) return;
       let msg: unknown;
@@ -266,6 +362,7 @@ export class CheckRunner {
         this.o.log(`check=${check.id} tool=${c.tool}${c.host ? ` host=${c.host}` : ""}`);
       }
       if (!check.ended) for (const p of steps) this.emit(check, { event: "progress", data: p });
+      if (!check.ended && (msg as { type?: unknown }).type === "result") finishedEarly = this.earlyResult(check, stream, timing);
     };
     try {
       for (;;) {
@@ -286,11 +383,34 @@ export class CheckRunner {
     if (check.proc === proc) check.proc = null;
     for (const url of stream.toolLog) check.toolLog.add(url);
     if (check.ended) {
-      this.logTiming(check, timing);
+      if (!finishedEarly) this.logTiming(check, timing);
       this.release(check);
       return;
     }
     this.finishAttempt(check, stream.outcome(code, this.o.now()), timing);
+  }
+
+  /**
+   * Acts on a valid result as soon as Claude Code sends it, instead of waiting ~0.5 s for it to exit.
+   * end() then stops the process; its slot and folder are freed when it has gone (#33). Anything
+   * else (an error, a plan limit, output to retry) still waits for the exit, as before.
+   */
+  private earlyResult(check: Check, stream: ClaudeStream, timing: RunTiming): boolean {
+    const outcome = stream.outcome(null, this.o.now());
+    if (outcome.kind !== "ok") return false;
+    for (const url of stream.toolLog) check.toolLog.add(url);
+    const t0 = performance.now();
+    let r: ProcessResult;
+    try {
+      r = this.o.processResult(outcome.text, check.toolLog);
+    } catch {
+      return false;
+    }
+    if (!r.ok) return false;
+    this.o.onSignedIn?.();
+    this.logTiming(check, timing, performance.now() - t0);
+    this.end(check, { event: "result", data: r.result }, "result");
+    return true;
   }
 
   private logTiming(check: Check, timing: RunTiming, validateMs?: number): void {
@@ -333,6 +453,7 @@ export class CheckRunner {
         this.release(check);
         return;
       case "signed_out":
+        if (this.warm) this.dropWarm(this.warm, "signed out"); // started from the same sign-in
         this.o.onSignedOut?.();
         this.fail(check, "claude_signed_out");
         this.release(check);
@@ -378,7 +499,12 @@ export class CheckRunner {
 
   /** Stops everything (server shutdown, tests). */
   async shutdown(): Promise<void> {
+    this.closed = true;
     const procs: Promise<number>[] = [];
+    if (this.warm) {
+      procs.push(this.warm.proc.exited);
+      this.dropWarm(this.warm, "shutdown");
+    }
     for (const c of this.checks.values()) {
       const p = c.proc;
       if (p) procs.push(p.exited);
