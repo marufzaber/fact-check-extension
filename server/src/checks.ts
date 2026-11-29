@@ -255,8 +255,7 @@ export class CheckRunner {
       for (; logged < stream.toolCalls.length; logged++) {
         const c = stream.toolCalls[logged];
         if (!c) continue;
-        const what = c.query !== undefined ? ` query=${JSON.stringify(c.query)}` : c.host ? ` host=${c.host}` : "";
-        this.o.log(`check=${check.id} tool=${c.tool}${what}`);
+        this.o.log(`check=${check.id} tool=${c.tool}${c.host ? ` host=${c.host}` : ""}`);
       }
       if (!check.ended) for (const p of steps) this.emit(check, { event: "progress", data: p });
     };

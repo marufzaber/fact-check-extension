@@ -120,10 +120,31 @@ describe("a normal check", () => {
     expect(start.envNames).not.toContain("FC_ACCESS_KEY");
     expect(start.envNames).not.toContain("NO_PROXY");
     // One log line per tool call (Q6), with no selected text.
-    expect(lines.some((l) => /^check=c_\S+ tool=WebSearch query="/.test(l))).toBe(true);
+    expect(lines.some((l) => /^check=c_\S+ tool=WebSearch$/.test(l))).toBe(true);
     expect(lines.some((l) => /^check=c_\S+ tool=WebFetch host=\S+$/.test(l))).toBe(true);
     expect(lines.some((l) => /end outcome=result attempts=1/.test(l))).toBe(true);
     expect(lines.join("\n")).not.toContain("largest country by area.");
+  });
+
+  test("the server log never holds the selection or any search words (Connoisseur, 2026-11-29)", async () => {
+    for (const [fixture, input] of [
+      ["success", TEXT],
+      ["multi-claim", { ...TEXT, text: "Dhaka is the capital of Bangladesh and the Padma Bridge is 6.15 km long." }],
+      ["invalid-output,success", { ...TEXT, text: "Mount Everest is the highest mountain above sea level." }],
+    ] as const) {
+      const { runner, lines } = setup(fixture);
+      const evs = await readAll(runner.subscribe(await startId(runner, input)));
+      const queries = evs.filter((e) => e.event === "progress" && e.data.step === "searching").map((e) => String(e.data.detail));
+      expect(queries.length).toBeGreaterThan(0);
+      const log = lines.join("\n");
+      expect(log).not.toContain(input.text);
+      for (const q of queries) expect(log).not.toContain(q);
+      // No word from the selection or a query (4+ letters, so "tool"/"host" field names can't collide).
+      const words = new Set([input.text, ...queries].join(" ").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+      const logWords = new Set(log.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+      expect([...words].filter((w) => logWords.has(w))).toEqual([]);
+      expect(lines.filter((l) => / tool=/.test(l)).every((l) => /^check=c_\S+ tool=(WebSearch|Read|WebFetch host=[a-z0-9.-]+)$/.test(l))).toBe(true);
+    }
   });
 
   test("a late subscriber gets the full replay, including the result; then the check is forgotten", async () => {
