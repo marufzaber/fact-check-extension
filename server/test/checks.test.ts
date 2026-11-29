@@ -550,9 +550,9 @@ describe("speed: one warm Claude Code process for the next check", () => {
     expect(starts[1]!.cwdFiles).toEqual([]);
     expect(starts[2]!.cwdFiles).toEqual(["image.png"]);
     // Nothing from one check reaches the next: each process got exactly its own message, once.
-    expect(starts[0]!.prompt).toContain(texts[0]);
+    expect(starts[0]!.prompt).toContain(texts[0]!);
     expect(starts[0]!.prompt).not.toContain(texts[1]!);
-    expect(starts[1]!.prompt).toContain(texts[1]);
+    expect(starts[1]!.prompt).toContain(texts[1]!);
     expect(starts[1]!.prompt).not.toContain(texts[0]!);
     expect(starts[2]!.prompt).not.toMatch(/First check|Second check/);
     // And every process that ran a check has exited.
