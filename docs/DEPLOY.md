@@ -53,7 +53,7 @@ Isomux renews the box's wildcard certificate with its own `isomux-certificate-re
 
 ## Continuous deploy (T1.6, SPEC #38)
 
-1. A merge to `main` runs CI. When the run finishes, GitHub sends a `workflow_run` webhook (added by Owner under the repo's Settings → Webhooks, Workflow runs only) to the Isomux webhook **`fact-check-deploy`**.
+1. A merge to `main` runs CI. When the run finishes, GitHub sends a `workflow_run` webhook (added by Owner on 2026-11-29 under the repo's Settings → Webhooks, Workflow runs only; GitHub's ping arrived with a valid signature) to the Isomux webhook **`fact-check-deploy`**.
 2. That webhook checks GitHub's signature and wakes **SWE One** only when all of these hold: `action: completed`, this repository, workflow `CI`, triggered by a `push`, on `main`, `conclusion: success`. A PR's run, a failed run, another branch or a fork does nothing (tested with dry runs).
 3. SWE One runs `bash ~/fc/deploy/server/deploy.sh <head_sha>`. The script copies itself first, because it checks out a new version of its own file. The payload is outside data, so the script trusts none of it:
    - it deploys only a full 40-character sha that is on `origin/main`, newer than what's running, and has all 3 CI checks green according to GitHub's API;

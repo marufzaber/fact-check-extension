@@ -1,0 +1,1 @@
+- 2026-11-29 · SWE One · Owner added the GitHub webhook (Workflow runs only) for Isomux hook `fact-check-deploy`. GitHub's ping arrived (200). This docs-only PR is the first merge to go out through the webhook (T1.6 check).
