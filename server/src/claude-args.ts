@@ -4,12 +4,25 @@
 
 export const ALLOWED_TOOLS = ["WebSearch", "WebFetch", "Read"];
 
-export function claudeArgs(systemPrompt: string, model = "sonnet"): string[] {
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/** Speed-task knobs (1f0c6395). The defaults are today's behaviour. */
+export interface ClaudeVariant {
+  model?: string;
+  /** Claude Code's own --effort; unset leaves it at Claude Code's default. */
+  effort?: Effort;
+  /** Use our prompt instead of Claude Code's default one (--system-prompt), not after it. */
+  replaceSystemPrompt?: boolean;
+}
+
+export function claudeArgs(systemPrompt: string, v: ClaudeVariant = {}): string[] {
   return [
     "-p",
     "--output-format", "stream-json",
     "--verbose",
-    "--model", model,
+    "--model", v.model ?? "sonnet",
+    ...(v.effort ? ["--effort", v.effort] : []),
     "--restricted",
     "--safe-mode",
     "--tools", ALLOWED_TOOLS.join(","),
@@ -21,6 +34,6 @@ export function claudeArgs(systemPrompt: string, model = "sonnet"): string[] {
     "--no-chrome",
     "--permission-mode", "dontAsk",
     "--permission-prompts", "none",
-    "--append-system-prompt", systemPrompt,
+    v.replaceSystemPrompt ? "--system-prompt" : "--append-system-prompt", systemPrompt,
   ];
 }

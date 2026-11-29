@@ -55,3 +55,27 @@ export function checkMessage(input: CheckInput, imageFile?: string): string {
 function oneLine(s: string): string {
   return s.replace(/[\r\n]+/g, " ").trim();
 }
+
+/** Speed-task prompt tweaks (1f0c6395), off by default: each edits step 3 only. */
+export const PROMPT_TWEAKS = ["parallel-search", "fetch-when-needed"] as const;
+export type PromptTweak = (typeof PROMPT_TWEAKS)[number];
+
+const STEP3_SEARCH =
+  "search the web and open the most useful pages, even when you already know the answer: a well-known fact still needs a page from this check behind it.";
+const STEP3_FETCH_WHEN_NEEDED =
+  "search the web, even when you already know the answer: a well-known fact still needs a page from this check behind it, and a search result counts. Open a page (web fetch) only when the search results can't settle the claim, and then open all such pages at once, in one turn.";
+const STEP3_END = "never search for the page address or title word for word.";
+const STEP3_PARALLEL =
+  " Plan your searches first, then send all of them at once, in one turn (parallel tool calls), with at most 2 searches per claim. Search again only for a claim the first results don't settle.";
+
+/** The system prompt with the given tweaks applied. Throws if an anchor is gone, so a prompt edit can't silently drop a tweak. */
+export function systemPrompt(tweaks: readonly PromptTweak[] = []): string {
+  let p = SYSTEM_PROMPT;
+  const swap = (from: string, to: string) => {
+    if (!p.includes(from)) throw new Error(`prompt tweak anchor missing: ${from.slice(0, 40)}…`);
+    p = p.replace(from, to);
+  };
+  if (tweaks.includes("fetch-when-needed")) swap(STEP3_SEARCH, STEP3_FETCH_WHEN_NEEDED);
+  if (tweaks.includes("parallel-search")) swap(STEP3_END, STEP3_END + STEP3_PARALLEL);
+  return p;
+}

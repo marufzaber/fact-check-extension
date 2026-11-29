@@ -147,6 +147,41 @@ describe("a normal check", () => {
     }
   });
 
+  test("each run logs one timing line (times, tool names, token counts) and no selected text", async () => {
+    const { runner, lines } = setup("invalid-output,success");
+    const id = await startId(runner);
+    await readAll(runner.subscribe(id));
+    const timing = lines.filter((l) => l.includes(" timing "));
+    expect(timing).toHaveLength(2); // the failed first run too
+    expect(timing[0]).toMatch(new RegExp(`^check=${id} timing attempt=1 init=\\d+ first_output=\\d+ `));
+    expect(timing[1]).toMatch(/ timing attempt=2 init=\d+ first_output=\d+ tools=WebSearch:\d+(,\w+:\d+)* rounds=\d+ .* validate=\d+ turns=/);
+    expect(timing.join("\n")).not.toMatch(/Russia|https?:/);
+  });
+
+  test("a cancelled run still logs its timing", async () => {
+    const { runner, lines } = setup("slow", { extraEnv: { FAKE_CLAUDE_STEP_MS: "200" } });
+    const id = await startId(runner);
+    const stream = runner.subscribe(id);
+    await Bun.sleep(300);
+    runner.cancel(id);
+    await readAll(stream);
+    for (let i = 0; i < 50 && !lines.some((l) => l.includes(" timing ")); i++) await Bun.sleep(50);
+    expect(lines.find((l) => l.includes(" timing "))).toMatch(/timing attempt=1 init=/);
+  });
+
+  test("a speed variant reaches argv: model, effort, the replaced system prompt and the tweaked step 3", async () => {
+    const { runner, fakeLog } = setup("success", {
+      variant: { model: "haiku", effort: "low", replaceSystemPrompt: true, promptTweaks: ["parallel-search"] },
+    });
+    await readAll(runner.subscribe(await startId(runner)));
+    const { argv } = fakeLog().find((l) => l.event === "start") as { argv: string[] };
+    expect(argv[argv.indexOf("--model") + 1]).toBe("haiku");
+    expect(argv[argv.indexOf("--effort") + 1]).toBe("low");
+    expect(argv).not.toContain("--append-system-prompt");
+    expect(argv[argv.indexOf("--system-prompt") + 1]).toContain("parallel tool calls");
+    expect(argv).toContain("--restricted");
+  });
+
   test("a late subscriber gets the full replay, including the result; then the check is forgotten", async () => {
     const { runner } = setup("success", { forgetMs: 300 });
     const id = await startId(runner);

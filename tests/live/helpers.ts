@@ -89,6 +89,8 @@ exec ${JSON.stringify(REAL_CLAUDE)} "$@" < <(/usr/bin/tee ${JSON.stringify(rec)}
     FC_ACCESS_KEY: key,
     CLAUDE_PATH: wrapper,
     FC_CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR,
+    // Speed-benchmark knobs (server/src/config.ts), for `make live` runs that compare variants.
+    ...Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[0].startsWith("FC_BENCH_") && e[1] !== undefined)),
   };
   const proc = Bun.spawn(["bun", "server/src/main.ts"], { cwd: REPO, env, stdout: "pipe", stderr: "pipe" });
   const logLines: string[] = [];

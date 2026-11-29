@@ -14,6 +14,19 @@ test("the exact flags from the spike, the system prompt last, nothing else in ar
   ]);
 });
 
+test("speed variants change only --model, --effort and how the prompt is passed; tools and confinement stay", () => {
+  const base = claudeArgs("RULES");
+  const v = claudeArgs("RULES", { model: "haiku", effort: "low", replaceSystemPrompt: true });
+  expect(v.slice(v.indexOf("--model"), v.indexOf("--model") + 4)).toEqual(["--model", "haiku", "--effort", "low"]);
+  expect(v.slice(-2)).toEqual(["--system-prompt", "RULES"]);
+  expect(v).not.toContain("--append-system-prompt");
+  // Everything else is the same flags in the same order.
+  const strip = (a: string[]) => a.filter((x, i) => !["--model", "--effort"].includes(a[i - 1] ?? "") && !["--model", "--effort"].includes(x)).slice(0, -2);
+  expect(strip(v)).toEqual(strip(base));
+  expect(claudeArgs("RULES", { effort: "high" })).toContain("--effort");
+  expect(claudeArgs("RULES", {})).toEqual(base);
+});
+
 test("claudeEnv routes everything through the proxy, with no bypass list and no access key", () => {
   const env = claudeEnv(
     { claudeConfigDir: "/c" },
