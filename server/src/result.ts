@@ -2,6 +2,7 @@
 // (rules 1–7). A reply in the wrong shape, or not in English, is rejected so the
 // runner retries once (#32). Everything else is repaired, never invented.
 import type { ProcessResult } from "./checks.ts";
+import { firstSentences } from "./sentences.ts";
 
 export const VERDICTS = ["correct", "incorrect", "partly_correct", "cant_verify_yet", "not_checkable"] as const;
 export const CONFIDENCES = ["high", "medium", "low"] as const;
@@ -33,6 +34,8 @@ export interface Result {
 }
 
 export const MAX_CLAIMS = 5;
+/** #8: the overall explanation is 2–4 sentences; a longer one keeps its first 4. */
+export const MAX_EXPLANATION_SENTENCES = 4;
 /** Share of letters allowed in non-Latin scripts before text counts as not English (#11, QA Q8). */
 export const MAX_NON_LATIN_SHARE = 0.2;
 
@@ -127,20 +130,27 @@ export function overallVerdict(verdicts: readonly Verdict[]): Verdict {
 
 export function validateResult(raw: unknown, toolLog: ReadonlySet<string>): ProcessResult {
   try {
-    return { ok: true, result: build(raw, toolLog) };
+    const notes: string[] = [];
+    const result = build(raw, toolLog, notes);
+    return notes.length ? { ok: true, result, notes } : { ok: true, result };
   } catch (e) {
     if (e instanceof Invalid) return { ok: false, reason: e.message };
     throw e;
   }
 }
 
-function build(raw: unknown, toolLog: ReadonlySet<string>): Result {
+/** `notes` collects fixed, content-free markers for the server log (e.g. "explanation_trimmed=1"). */
+function build(raw: unknown, toolLog: ReadonlySet<string>, notes: string[] = []): Result {
   need(isObj(raw), "the reply must be a JSON object");
   const o = raw.overall;
   need(isObj(o), "overall is missing");
   need(oneOf(VERDICTS, o.verdict), "overall.verdict is not one of the five labels");
   need(oneOf(CONFIDENCES, o.confidence), "overall.confidence is invalid");
-  const overall = { verdict: o.verdict, confidence: o.confidence, explanation: text(o.explanation, "overall.explanation", 2000) };
+  // #8: at most 4 sentences. Trimmed here, never retried (Connoisseur, 2026-11-29).
+  const written = text(o.explanation, "overall.explanation", 2000);
+  const explanation = firstSentences(written, MAX_EXPLANATION_SENTENCES);
+  if (explanation !== written) notes.push("explanation_trimmed=1");
+  const overall = { verdict: o.verdict, confidence: o.confidence, explanation };
 
   need(Array.isArray(raw.claims) && raw.claims.length > 0, "claims must be a non-empty list");
   const allClaims = raw.claims as unknown[];

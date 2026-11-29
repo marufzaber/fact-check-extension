@@ -417,6 +417,9 @@ async function main() {
     }
   }
   const exitCode = fixture.exitCode ?? 0;
+  // Real Claude Code takes ~0.4–0.9 s to exit after its result; tests of acting on the result early stretch that.
+  const exitDelay = Number(env.FAKE_CLAUDE_EXIT_DELAY_MS ?? "0");
+  if (exitDelay > 0) await Bun.sleep(exitDelay);
   logLine({ event: "exit", pid: process.pid, code: exitCode });
   process.exit(exitCode);
 }

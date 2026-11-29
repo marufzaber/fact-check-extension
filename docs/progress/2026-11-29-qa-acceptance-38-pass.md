@@ -1,0 +1,1 @@
+2026-11-29 · QA Tester · #38 → pass again: the first Deploy Worker deploy (#67 merge `acd33a4`, via the webhook head_sha) was live in 1 min 27 s, with `/health` ready and the public address returning 401.
